@@ -1,6 +1,0 @@
-argcomplete>=3,<4
-pandas>=3,<4
-platformdirs>=3.0
-requests>=2.5.1
-filelock>=3.13
-tqdm>=4.64
