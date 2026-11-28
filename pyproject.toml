@@ -22,7 +22,15 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Bio-Informatics",
 ]
 readme = "README.md"
-dynamic = ["version", "dependencies"]
+dynamic = ["version"]
+dependencies = [
+    "argcomplete>=3,<4",
+    "pandas>=3,<4",
+    "platformdirs>=3.0",
+    "requests>=2.5.1",
+    "filelock>=3.13",
+    "tqdm>=4.64",
+]
 
 [project.optional-dependencies]
 # Compatibility alias: tqdm is now installed with the base package.
@@ -35,7 +43,6 @@ datacache = "datacache.cli:run"
 
 [tool.setuptools.dynamic]
 version = {attr = "datacache.version.__version__"}
-dependencies = {file = ["requirements.txt"]}
 
 [tool.setuptools]
 packages = ["datacache"]
