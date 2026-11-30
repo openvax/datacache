@@ -2,6 +2,7 @@
 
 [![Tests](https://github.com/openvax/datacache/actions/workflows/tests.yml/badge.svg)](https://github.com/openvax/datacache/actions/workflows/tests.yml)
 [![Coverage](https://coveralls.io/repos/github/openvax/datacache/badge.svg?branch=master)](https://coveralls.io/github/openvax/datacache?branch=master)
+[![Documentation](https://github.com/openvax/datacache/actions/workflows/documentation.yml/badge.svg?branch=master)](https://openvax.github.io/datacache/)
 [![PyPI](https://img.shields.io/pypi/v/datacache.svg)](https://pypi.org/project/datacache/)
 
 Download a dataset once, verify it, and reuse the local file on later runs.
