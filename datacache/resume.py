@@ -1,6 +1,7 @@
 """Hash- or strong-ETag-validated HTTP downloads with private partials."""
 
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 import hashlib
 import logging
 import os
@@ -296,125 +297,120 @@ def _prepare_resume_state(partial, metadata_path, identity, expected_sha256,
     return metadata, fd
 
 
-def _stream_resume_attempt(
-        output,
-        offset,
-        download_url,
-        destination,
-        *,
-        metadata,
-        metadata_path,
-        expected_sha256,
-        expected_size,
-        timeout,
-        chunk_size,
-        http_representation,
-        offline,
-        report,
-        mark_callback_failed,
-        requests_module,
-        download_module):
+@dataclass
+class _ResumeSession:
+    """Transfer options and mutable state shared across resume attempts."""
+
+    download_url: str
+    destination: object
+    partial: Path
+    metadata_path: Path
+    metadata: dict
+    expected_sha256: str | None
+    expected_size: int
+    timeout: object
+    chunk_size: int
+    http_representation: str
+    record_provenance: bool
+    offline: bool | None
+    callback_failed: bool = False
+
+
+def _stream_resume_attempt(session, output, offset, report):
     """Perform one resumable HTTP attempt (allowing one protocol restart)."""
+    import requests
+    from . import download
+
     # One protocol restart per attempt, independent of retries.
     for restart in range(2):
-        require_online(download_url, offline=offline)
+        require_online(session.download_url, offline=session.offline)
         headers = {'Accept-Encoding': 'identity', 'User-Agent': USER_AGENT}
-        validator = metadata.get('validator')
+        validator = session.metadata.get('validator')
         if offset:
             headers['Range'] = 'bytes=%d-' % offset
             if validator and validator['header'] == 'ETag':
                 headers['If-Range'] = validator['value']
-        with closing(requests_module.get(download_url, headers=headers,
-                                         timeout=timeout, stream=True)) as response:
+        with closing(requests.get(session.download_url, headers=headers,
+                                  timeout=session.timeout, stream=True)) as response:
             if offset and response.status_code == 416:
-                _reset_partial(output, metadata)
+                _reset_partial(output, session.metadata)
                 offset = 0
                 continue
             response.raise_for_status()
             encoding = response.headers.get('Content-Encoding', 'identity').strip().lower()
-            if http_representation == 'decoded' and encoding != 'identity':
-                raise CannotResume(destination, 'resume requires identity Content-Encoding')
+            if session.http_representation == 'decoded' and encoding != 'identity':
+                raise CannotResume(session.destination, 'resume requires identity Content-Encoding')
             current_validator = _validator(response.headers)
             if response.status_code == 206:
                 match = re.fullmatch(r'bytes (\d+)-(\d+)/(\d+)',
                                      response.headers.get('Content-Range', ''))
                 valid_range = (match is not None and
                                tuple(map(int, match.groups())) ==
-                               (offset, expected_size - 1, expected_size))
+                               (offset, session.expected_size - 1, session.expected_size))
                 same_identity = not offset or (
                     (not validator or validator == current_validator)
-                    and metadata.get('content_encoding', 'identity') == encoding)
+                    and session.metadata.get('content_encoding', 'identity') == encoding)
                 if not valid_range or not same_identity:
-                    _reset_partial(output, metadata)
+                    _reset_partial(output, session.metadata)
                     offset = 0
                     if restart == 0:
                         continue
-                    raise CannotResume(destination, 'incompatible HTTP Content-Range or validator')
+                    raise CannotResume(session.destination, 'incompatible HTTP Content-Range or validator')
             elif response.status_code == 200:
                 output.seek(0)
                 output.truncate()
                 offset = 0
             else:
-                raise CannotResume(destination, 'expected HTTP 200 or 206')
-            if expected_sha256 is None and (
+                raise CannotResume(session.destination, 'expected HTTP 200 or 206')
+            if session.expected_sha256 is None and (
                     current_validator is None or current_validator['header'] != 'ETag'):
                 raise CannotResume(
-                    destination, 'resume without expected_sha256 requires a strong ETag')
-            metadata['validator'] = current_validator
-            metadata['content_encoding'] = encoding
-            write_json(metadata_path, metadata)
-            for chunk in download_module.http_chunks(response, chunk_size, http_representation):
+                    session.destination, 'resume without expected_sha256 requires a strong ETag')
+            session.metadata['validator'] = current_validator
+            session.metadata['content_encoding'] = encoding
+            write_json(session.metadata_path, session.metadata)
+            for chunk in download.http_chunks(response, session.chunk_size, session.http_representation):
                 if not chunk:
                     continue
-                if output.tell() + len(chunk) > expected_size:
+                if output.tell() + len(chunk) > session.expected_size:
                     output.seek(0)
                     output.truncate()
-                    raise FileValidationError(destination, 'download exceeds expected_size')
+                    raise FileValidationError(session.destination, 'download exceeds expected_size')
                 output.write(chunk)
                 try:
                     report()
                 except BaseException:
-                    mark_callback_failed()
+                    session.callback_failed = True
                     raise
-            if output.tell() != expected_size:
-                raise requests_module.ConnectionError('incomplete resumable response')
+            if output.tell() != session.expected_size:
+                raise requests.ConnectionError('incomplete resumable response')
             return
-    raise CannotResume(destination, 'server could not restart the download')
+    raise CannotResume(session.destination, 'server could not restart the download')
 
 
-def _publish_resumed_partial(
-        partial,
-        metadata_path,
-        destination,
-        *,
-        download_url,
-        expected_sha256,
-        expected_size,
-        metadata,
-        record_provenance,
-        http_representation,
-        download_module,
-        provenance_module):
+def _publish_resumed_partial(session):
     """Copy a validated private partial into sibling staging, publish it, and clean state."""
+    from . import download, provenance
+
     # Keep the resumable inode private even if publication fails after chmod.
     # Copy into ordinary sibling staging; never expose persistent partials.
-    with translate_enospc(destination, needed_bytes=expected_size):
+    with translate_enospc(session.destination, needed_bytes=session.expected_size):
         staged = None
         try:
-            with download_module.open_staging_file(directory=Path(destination).parent) as handle:
+            with download.open_staging_file(directory=Path(session.destination).parent) as handle:
                 staged = handle.name
-                with partial.open('rb') as source:
-                    download_module.copyfileobj(source, handle)
-            record = (provenance_module.describe(download_url, os.stat(staged), expected_sha256,
-                                                 transport=metadata.get('validator'),
-                                                 http_representation=http_representation)
-                      if record_provenance else None)
-            download_module.publish_file(staged, destination, record)
+                with session.partial.open('rb') as source:
+                    download.copyfileobj(source, handle)
+            record = (provenance.describe(session.download_url, os.stat(staged), session.expected_sha256,
+                                          transport=session.metadata.get('validator'),
+                                          http_representation=session.http_representation)
+                      if session.record_provenance else None)
+            download.publish_file(staged, session.destination, record)
         finally:
             if staged is not None:
-                download_module.remove_staging_file(staged)
-    partial.unlink()
-    metadata_path.unlink(missing_ok=True)
+                download.remove_staging_file(staged)
+    session.partial.unlink()
+    session.metadata_path.unlink(missing_ok=True)
 
 
 def download_resumable(download_url, destination, *, expected_sha256, expected_size,
@@ -442,8 +438,7 @@ def download_resumable(download_url, destination, *, expected_sha256, expected_s
     unchanged and retaining only the private resumable partial), and the
     final transport error when retries are exhausted.
     """
-    from . import download, provenance
-    import requests
+    from . import download
 
     with translate_enospc(destination, needed_bytes=expected_size):
         directory = _prepare_directory(destination)
@@ -465,6 +460,20 @@ def download_resumable(download_url, destination, *, expected_sha256, expected_s
                 return
         metadata, fd = _prepare_resume_state(
             partial, metadata_path, identity, expected_sha256, destination, expected_size)
+        session = _ResumeSession(
+            download_url=download_url,
+            destination=destination,
+            partial=partial,
+            metadata_path=metadata_path,
+            metadata=metadata,
+            expected_sha256=expected_sha256,
+            expected_size=expected_size,
+            timeout=timeout,
+            chunk_size=chunk_size,
+            http_representation=http_representation,
+            record_provenance=record_provenance,
+            offline=offline,
+        )
         try:
             with os.fdopen(fd, 'r+b') as output:
                 backoff = retry_backoff
@@ -492,31 +501,10 @@ def download_resumable(download_url, destination, *, expected_sha256, expected_s
                             # partial, including an empty one. Request fresh bytes.
                             _reset_partial(output, metadata)
                             offset = 0
-                        callback_failed = False
-
-                        def mark_callback_failed():
-                            nonlocal callback_failed
-                            callback_failed = True
+                        session.callback_failed = False
 
                         try:
-                            _stream_resume_attempt(
-                                output,
-                                offset,
-                                download_url,
-                                destination,
-                                metadata=metadata,
-                                metadata_path=metadata_path,
-                                expected_sha256=expected_sha256,
-                                expected_size=expected_size,
-                                timeout=timeout,
-                                chunk_size=chunk_size,
-                                http_representation=http_representation,
-                                offline=offline,
-                                report=report,
-                                mark_callback_failed=mark_callback_failed,
-                                requests_module=requests,
-                                download_module=download,
-                            )
+                            _stream_resume_attempt(session, output, offset, report)
                             output.flush()
                             try:
                                 validate_file(partial, expected_sha256, expected_size, show_progress=show_progress)
@@ -533,7 +521,7 @@ def download_resumable(download_url, destination, *, expected_sha256, expected_s
                                     error = flush_error
                             if is_enospc(error):
                                 raise error
-                            if callback_failed or not is_retryable_http_error(error) or attempt == max_retries:
+                            if session.callback_failed or not is_retryable_http_error(error) or attempt == max_retries:
                                 raise
                             delay = retry_delay(error, backoff, retry_max_delay)
                             if delay is None:
@@ -558,16 +546,4 @@ def download_resumable(download_url, destination, *, expected_sha256, expected_s
                     free_bytes=free_disk_bytes(destination),
                 ) from error
             raise
-        _publish_resumed_partial(
-            partial,
-            metadata_path,
-            destination,
-            download_url=download_url,
-            expected_sha256=expected_sha256,
-            expected_size=expected_size,
-            metadata=metadata,
-            record_provenance=record_provenance,
-            http_representation=http_representation,
-            download_module=download,
-            provenance_module=provenance,
-        )
+        _publish_resumed_partial(session)

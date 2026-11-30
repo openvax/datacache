@@ -1,8 +1,16 @@
 """Check the dependencies consumers receive from a normal installation."""
 
 from importlib.metadata import metadata, requires
+import inspect
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
 
 from packaging.requirements import Requirement
+from packaging.specifiers import SpecifierSet
+import pytest
 
 
 def test_pandas_three_is_an_unconditional_runtime_dependency():
@@ -32,7 +40,6 @@ def test_progress_extra_remains_a_compatible_alias():
 
 
 def test_python_support_metadata_has_no_future_upper_bound():
-    from packaging.specifiers import SpecifierSet
     info = metadata('datacache')
     supported = SpecifierSet(info['Requires-Python'])
     assert '3.10' not in supported
@@ -45,17 +52,10 @@ def test_python_support_metadata_has_no_future_upper_bound():
 
 def test_sdist_includes_test_package_and_helpers_for_pytest(tmp_path):
     """Regression test for #164: sdist must include tests/__init__.py and tests/_db_helpers.py."""
-    from pathlib import Path
-    import shutil
-    import subprocess
-    import sys
-    import tarfile
-    import pytest
-
     repo_root = Path(__file__).resolve().parent.parent
     if not (repo_root / "pyproject.toml").is_file() or not (repo_root / "MANIFEST.in").is_file():
         pytest.skip("source tree metadata not present in this installation")
-    build_meta = pytest.importorskip("setuptools.build_meta")
+    pytest.importorskip("setuptools.build_meta")
 
     src_copy = tmp_path / "src"
     src_copy.mkdir()
@@ -89,7 +89,6 @@ def test_sdist_includes_test_package_and_helpers_for_pytest(tmp_path):
         text=True,
         check=True,
     )
-    assert build_meta is not None
     tarball_name = result.stdout.strip().splitlines()[-1]
     tarball_path = out_dir / tarball_name
     assert tarball_path.is_file()
@@ -100,7 +99,12 @@ def test_sdist_includes_test_package_and_helpers_for_pytest(tmp_path):
         assert any(name.endswith("/tests/_db_helpers.py") for name in members)
         extract_dir = tmp_path / "unpacked"
         extract_dir.mkdir()
-        archive.extractall(extract_dir, filter="data")
+        extract_kwargs = (
+            {"filter": "data"}
+            if "filter" in inspect.signature(tarfile.TarFile.extractall).parameters
+            else {}
+        )
+        archive.extractall(extract_dir, **extract_kwargs)
 
     sdist_roots = [p for p in extract_dir.iterdir() if p.is_dir()]
     assert len(sdist_roots) == 1

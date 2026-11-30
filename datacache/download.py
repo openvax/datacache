@@ -17,11 +17,11 @@ from datetime import datetime, timedelta, timezone
 import logging
 import math
 import os
-from shutil import copyfileobj as copyfileobj
+from shutil import copyfileobj  # noqa: F401
 import stat
 from tempfile import TemporaryDirectory
 import time
-from uuid import uuid4 as uuid4
+from uuid import uuid4  # noqa: F401
 import warnings
 
 from . import common, provenance
@@ -31,21 +31,21 @@ from ._decompress import (
     download_and_decompress_if_necessary as _download_and_decompress_if_necessary,
 )
 from ._staging import (
-    normal_creation_mode as normal_creation_mode,
-    open_staging_file as open_staging_file,
+    normal_creation_mode,  # noqa: F401
+    open_staging_file,  # noqa: F401
     publish_file,
     publish_staged_file as _publish_staged_file,  # noqa: F401
-    remove_staging_file as remove_staging_file,
+    remove_staging_file,  # noqa: F401
 )
 from ._streaming import (
     DEFAULT_CHUNK_SIZE,
-    EmptyResponse as EmptyResponse,
-    LimitedWriter as LimitedWriter,
-    MaxBytesExceeded as MaxBytesExceeded,
+    EmptyResponse,  # noqa: F401
+    LimitedWriter,  # noqa: F401
+    MaxBytesExceeded,  # noqa: F401
     download_to_temp_file as _download_to_temp_file,  # noqa: F401
-    fetch_bytes as fetch_bytes,
-    http_chunks as http_chunks,
-    refuse_if_over as refuse_if_over,
+    fetch_bytes,  # noqa: F401
+    http_chunks,  # noqa: F401
+    refuse_if_over,  # noqa: F401
     stream_to_file as _stream_to_file,  # noqa: F401
     validate_limit,
     validate_size_within_limit,
@@ -53,11 +53,16 @@ from ._streaming import (
 )
 from .common import (
     build_local_filename,
-    parse_content_length as parse_content_length,
+    parse_content_length,  # noqa: F401
     source_suffix,
 )
 from .inspection import path_exists
-from .integrity import FileValidationError, validate_expectations, validate_file
+from .integrity import (
+    FileValidationError,
+    run_validator,
+    validate_expectations,
+    validate_file,
+)
 from .offline import require_online
 from .retries import (
     DEFAULT_MAX_RETRIES,
@@ -85,38 +90,6 @@ def __getattr__(name):
         import requests
         return requests
     raise AttributeError("module %r has no attribute %r" % (__name__, name))
-
-
-def run_validator(validator, path, reported_path, description):
-    """Run an optional content validator callback and translate rejection into ``FileValidationError``.
-
-    Parameters
-    ----------
-    validator : callable or None
-        Optional callable ``validator(path)`` that rejects content by raising
-        an exception or returning ``False``. If ``None``, this is a no-op.
-    path : str or os.PathLike
-        Path to the staged or cached file or tree passed to ``validator``.
-    reported_path : str or os.PathLike
-        Destination path reported on any raised ``FileValidationError``.
-    description : str
-        Short human-readable label for the validated target (for example
-        ``"downloaded file"`` or ``"cached file"``).
-
-    Raises
-    ------
-    FileValidationError
-        If ``validator(path)`` raises an exception or returns ``False``.
-    """
-    if validator is None:
-        return
-    try:
-        accepted = validator(path)
-    except Exception as error:
-        raise FileValidationError(
-            reported_path, "%s failed validation: %s" % (description, error)) from error
-    if accepted is False:
-        raise FileValidationError(reported_path, "%s failed validation" % description)
 
 
 def _expiry_seconds(expire_after):
@@ -335,185 +308,79 @@ def download_transform(download_url, full_path, *, decompress=False, raw=False, 
 class _FetchConfig:
     """Validated, normalized configuration for one ``fetch_file`` call."""
 
+    download_url: str
     full_path: str
+    force: bool
+    timeout: object
+    chunk_size: int
+    progress_callback: object
+    expected_sha256: str | None
+    expected_size: int | None
+    max_bytes: int | None
+    max_retries: int
     retry_backoff: float
     retry_max_delay: float
-    expiry: float | None
+    show_progress: object
+    record_provenance: bool
+    allow_empty: bool
     reject_empty: bool
     explicit_output: bool
     archive_decompression: bool
     html_conversion: bool
     resume: bool
     resume_if_possible: bool
+    http_representation: str
+    expiry: float | None
+    return_stale_on_error: bool
+    validator: object
+    offline: bool | None
 
 
-def _validate_fetch_args(
-        download_url,
-        *,
-        filename,
-        decompress,
-        subdir,
-        destination,
-        cache_root,
-        use_wget_if_available,
-        chunk_size,
-        progress_callback,
-        expected_sha256,
-        expected_size,
-        max_bytes,
-        max_retries,
-        retry_backoff,
-        retry_max_delay,
-        show_progress,
-        record_provenance,
-        allow_empty,
-        resume,
-        raw,
-        http_representation,
-        expire_after,
-        return_stale_on_error,
-        validator,
-        offline):
-    """Validate ``fetch_file`` arguments and resolve destination and transform flags."""
-    retry_backoff, retry_max_delay = validate_transfer_settings(
-        chunk_size=chunk_size, progress_callback=progress_callback, show_progress=show_progress,
-        resume=resume, max_retries=max_retries, retry_backoff=retry_backoff,
-        retry_max_delay=retry_max_delay, max_bytes=max_bytes, offline=offline)
-    # "auto" is decided once the download's shape is known, below.
-    resume_if_possible = resume == "auto"
-    if resume_if_possible:
-        resume = False
-    if not isinstance(raw, bool):
-        raise ValueError("raw must be a boolean")
-    if raw and decompress:
-        raise ValueError("raw=True cannot be combined with decompress=True")
-    if http_representation not in ("decoded", "encoded"):
-        raise ValueError('http_representation must be "decoded" or "encoded"')
-    if http_representation == "encoded" and not raw:
-        raise ValueError('http_representation="encoded" requires raw=True')
-    if resume:
-        from .resume import validate_resume
-        validate_resume(download_url, expected_sha256, expected_size)
-    validate_expectations(expected_sha256, expected_size)
-    validate_size_within_limit(expected_size, max_bytes)
-    if max_bytes == 0 and not allow_empty and expected_size != 0:
-        raise ValueError("max_bytes=0 allows only an empty file; pass allow_empty=True")
-    if not isinstance(record_provenance, bool):
-        raise ValueError("record_provenance must be a boolean")
-    if not isinstance(allow_empty, bool):
-        raise ValueError("allow_empty must be a boolean")
-    expiry = _expiry_seconds(expire_after)
-    if not isinstance(return_stale_on_error, bool):
-        raise ValueError("return_stale_on_error must be a boolean")
-    if validator is not None and not callable(validator):
-        raise ValueError("validator must be callable")
-    if validator is not None and resume:
-        raise ValueError("validator cannot be combined with resume=True")
-    reject_empty = not allow_empty and expected_size != 0
-    # Query/fragment text in an inferred cache key is not an output-format request.
-    explicit_output = destination is not None or bool(filename)
-    if use_wget_if_available is not None:
-        warnings.warn(
-            "use_wget_if_available is deprecated and ignored; datacache now always "
-            "uses its streaming Python downloader (handles http(s) and ftp).",
-            DeprecationWarning,
-            stacklevel=3)
-    full_path = expected_path(
-        download_url, filename, decompress, subdir,
-        destination=destination, cache_root=cache_root)
-    transform = download_transform(download_url, full_path, decompress=decompress,
-                                   raw=raw, explicit_output=explicit_output)
-    archive_decompression = transform in ("gunzip", "unzip")
-    html_conversion = transform == "html-to-csv"
-    if html_conversion and max_bytes is not None:
-        raise ValueError("max_bytes can't bound HTML-to-CSV conversion; use raw=True for the HTML itself")
-    transformed = bool(decompress or transform != "none")
-    if resume and transformed:
-        raise ValueError("resume=True supports raw downloads only; use raw=True or retain the archive suffix")
-    if resume_if_possible:
-        from .resume import can_resume
-        resume = can_resume(download_url, expected_sha256, expected_size) and not transformed and validator is None
-    return _FetchConfig(
-        full_path=full_path,
-        retry_backoff=retry_backoff,
-        retry_max_delay=retry_max_delay,
-        expiry=expiry,
-        reject_empty=reject_empty,
-        explicit_output=explicit_output,
-        archive_decompression=archive_decompression,
-        html_conversion=html_conversion,
-        resume=resume,
-        resume_if_possible=resume_if_possible,
-    )
-
-
-def _check_existing_cache(
-        full_path,
-        download_url,
-        *,
-        force,
-        expiry,
-        expected_sha256,
-        expected_size,
-        reject_empty,
-        validator,
-        http_representation):
+def _check_existing_cache(config):
     """Inspect any existing cached file and return ``(hit, cached, refresh)``."""
     # Whether the cached file is known valid, for a failed refresh to fall
     # back to (return_stale_on_error); with force=True it is checked only on failure.
-    if force:
+    if config.force:
         return False, False, True
     try:
-        check_cached_file(full_path, expected_sha256, expected_size, reject_empty, validator,
-                          http_representation)
+        check_cached_file(
+            config.full_path,
+            config.expected_sha256,
+            config.expected_size,
+            config.reject_empty,
+            config.validator,
+            config.http_representation,
+        )
     except FileNotFoundError:
         return False, False, False
     except FileValidationError as error:
         # force=True replaces a mismatched file, but never a directory or
         # other non-regular path, so only suggest it when it can help.
         try:
-            replaceable = stat.S_ISREG(os.stat(full_path).st_mode)
+            replaceable = stat.S_ISREG(os.stat(config.full_path).st_mode)
         except OSError:
             replaceable = False
         if not replaceable:
             raise
-        if expiry is None:
+        if config.expiry is None:
             raise FileValidationError(
-                full_path, error.reason + "; use force=True to explicitly replace it") from error
+                config.full_path, error.reason + "; use force=True to explicitly replace it") from error
         # An expiring cache replaces content that no longer validates.
-        logger.info("Cached file %s is invalid (%s); fetching it again", full_path, error.reason)
+        logger.info("Cached file %s is invalid (%s); fetching it again", config.full_path, error.reason)
         return False, False, True
-    if expiry is None or (expiry > 0 and _age_seconds(full_path) < expiry):
-        logger.info("Cached file %s from URL %s", full_path, download_url)
+    if config.expiry is None or (config.expiry > 0 and _age_seconds(config.full_path) < config.expiry):
+        logger.info("Cached file %s from URL %s", config.full_path, config.download_url)
         return True, True, False
-    logger.info("Cached file %s has expired; fetching it again", full_path)
+    logger.info("Cached file %s has expired; fetching it again", config.full_path)
     return False, True, True
 
 
-def _execute_fetch(
-        config,
-        download_url,
-        *,
-        cached,
-        refresh,
-        timeout,
-        chunk_size,
-        progress_callback,
-        expected_sha256,
-        expected_size,
-        max_bytes,
-        max_retries,
-        show_progress,
-        record_provenance,
-        allow_empty,
-        http_representation,
-        return_stale_on_error,
-        validator,
-        offline):
+def _execute_fetch(config, *, cached, refresh):
     """Run the network/file transfer with resume fallback and stale-on-error handling."""
     full_path = config.full_path
     # A progress callback's exception cancels the fetch; never fall back.
     callback_errors = []
+    progress_callback = config.progress_callback
     if progress_callback is not None:
         caller_callback = progress_callback
 
@@ -527,42 +394,42 @@ def _execute_fetch(
     def download_in_full():
         _download_and_decompress_if_necessary(
             full_path=full_path,
-            download_url=download_url,
-            timeout=timeout,
-            chunk_size=chunk_size,
+            download_url=config.download_url,
+            timeout=config.timeout,
+            chunk_size=config.chunk_size,
             progress_callback=progress_callback,
             decompress=config.archive_decompression,
             convert_html=config.html_conversion,
             explicit_output=config.explicit_output,
-            expected_sha256=expected_sha256,
-            expected_size=expected_size,
-            max_retries=max_retries,
+            expected_sha256=config.expected_sha256,
+            expected_size=config.expected_size,
+            max_retries=config.max_retries,
             retry_backoff=config.retry_backoff,
             retry_max_delay=config.retry_max_delay,
-            show_progress=show_progress,
-            record_provenance=record_provenance,
-            allow_empty=allow_empty,
-            validator=validator,
-            max_bytes=max_bytes,
-            http_representation=http_representation,
-            offline=offline)
+            show_progress=config.show_progress,
+            record_provenance=config.record_provenance,
+            allow_empty=config.allow_empty,
+            validator=config.validator,
+            max_bytes=config.max_bytes,
+            http_representation=config.http_representation,
+            offline=config.offline)
 
     try:
-        require_online(download_url, offline=offline)
-        with translate_enospc(full_path, needed_bytes=expected_size):
+        require_online(config.download_url, offline=config.offline)
+        with translate_enospc(full_path, needed_bytes=config.expected_size):
             os.makedirs(os.path.dirname(full_path) or ".", exist_ok=True)
-        logger.info("Fetching %s from URL %s", full_path, download_url)
+        logger.info("Fetching %s from URL %s", full_path, config.download_url)
         if config.resume:
             from .resume import CannotResume, discard_partial, download_resumable
             try:
                 download_resumable(
-                    download_url, full_path, expected_sha256=expected_sha256,
-                    expected_size=expected_size, timeout=timeout, chunk_size=chunk_size,
-                    progress_callback=progress_callback, show_progress=show_progress,
-                    max_retries=max_retries, retry_backoff=config.retry_backoff,
-                    retry_max_delay=config.retry_max_delay, record_provenance=record_provenance,
-                    force=refresh, http_representation=http_representation,
-                    offline=offline)
+                    config.download_url, full_path, expected_sha256=config.expected_sha256,
+                    expected_size=config.expected_size, timeout=config.timeout,
+                    chunk_size=config.chunk_size, progress_callback=progress_callback,
+                    show_progress=config.show_progress, max_retries=config.max_retries,
+                    retry_backoff=config.retry_backoff, retry_max_delay=config.retry_max_delay,
+                    record_provenance=config.record_provenance, force=refresh,
+                    http_representation=config.http_representation, offline=config.offline)
             except CannotResume as error:
                 if not config.resume_if_possible:
                     raise
@@ -575,13 +442,14 @@ def _execute_fetch(
         else:
             download_in_full()
     except Exception as error:
-        if not return_stale_on_error or any(error is cancel for cancel in callback_errors):
+        if not config.return_stale_on_error or any(error is cancel for cancel in callback_errors):
             raise
         if not cached:
             try:
                 # A failed download leaves the destination untouched.
-                check_cached_file(full_path, expected_sha256, expected_size, config.reject_empty, validator,
-                                  http_representation)
+                check_cached_file(
+                    full_path, config.expected_sha256, config.expected_size,
+                    config.reject_empty, config.validator, config.http_representation)
                 cached = True
             except (OSError, ValueError):
                 pass
@@ -852,14 +720,70 @@ def fetch_file(
     non-directory member. HTML-to-CSV conversion is enabled by an explicit
     ``.csv`` output for an HTML source and requires ``datacache[html]``.
     """
-    config = _validate_fetch_args(
-        download_url,
-        filename=filename,
-        decompress=decompress,
-        subdir=subdir,
-        destination=destination,
-        cache_root=cache_root,
-        use_wget_if_available=use_wget_if_available,
+    retry_backoff, retry_max_delay = validate_transfer_settings(
+        chunk_size=chunk_size, progress_callback=progress_callback, show_progress=show_progress,
+        resume=resume, max_retries=max_retries, retry_backoff=retry_backoff,
+        retry_max_delay=retry_max_delay, max_bytes=max_bytes, offline=offline)
+    # "auto" is decided once the download's shape is known, below.
+    resume_if_possible = resume == "auto"
+    if resume_if_possible:
+        resume = False
+    if not isinstance(raw, bool):
+        raise ValueError("raw must be a boolean")
+    if raw and decompress:
+        raise ValueError("raw=True cannot be combined with decompress=True")
+    if http_representation not in ("decoded", "encoded"):
+        raise ValueError('http_representation must be "decoded" or "encoded"')
+    if http_representation == "encoded" and not raw:
+        raise ValueError('http_representation="encoded" requires raw=True')
+    if resume:
+        from .resume import validate_resume
+        validate_resume(download_url, expected_sha256, expected_size)
+    validate_expectations(expected_sha256, expected_size)
+    validate_size_within_limit(expected_size, max_bytes)
+    if max_bytes == 0 and not allow_empty and expected_size != 0:
+        raise ValueError("max_bytes=0 allows only an empty file; pass allow_empty=True")
+    if not isinstance(record_provenance, bool):
+        raise ValueError("record_provenance must be a boolean")
+    if not isinstance(allow_empty, bool):
+        raise ValueError("allow_empty must be a boolean")
+    expiry = _expiry_seconds(expire_after)
+    if not isinstance(return_stale_on_error, bool):
+        raise ValueError("return_stale_on_error must be a boolean")
+    if validator is not None and not callable(validator):
+        raise ValueError("validator must be callable")
+    if validator is not None and resume:
+        raise ValueError("validator cannot be combined with resume=True")
+    reject_empty = not allow_empty and expected_size != 0
+    # Query/fragment text in an inferred cache key is not an output-format request.
+    explicit_output = destination is not None or bool(filename)
+    if use_wget_if_available is not None:
+        warnings.warn(
+            "use_wget_if_available is deprecated and ignored; datacache now always "
+            "uses its streaming Python downloader (handles http(s) and ftp).",
+            DeprecationWarning,
+            stacklevel=2)
+    full_path = expected_path(
+        download_url, filename, decompress, subdir,
+        destination=destination, cache_root=cache_root)
+    transform = download_transform(download_url, full_path, decompress=decompress,
+                                   raw=raw, explicit_output=explicit_output)
+    archive_decompression = transform in ("gunzip", "unzip")
+    html_conversion = transform == "html-to-csv"
+    if html_conversion and max_bytes is not None:
+        raise ValueError("max_bytes can't bound HTML-to-CSV conversion; use raw=True for the HTML itself")
+    transformed = bool(decompress or transform != "none")
+    if resume and transformed:
+        raise ValueError("resume=True supports raw downloads only; use raw=True or retain the archive suffix")
+    if resume_if_possible:
+        from .resume import can_resume
+        resume = can_resume(download_url, expected_sha256, expected_size) and not transformed and validator is None
+
+    config = _FetchConfig(
+        download_url=download_url,
+        full_path=full_path,
+        force=force,
+        timeout=timeout,
         chunk_size=chunk_size,
         progress_callback=progress_callback,
         expected_sha256=expected_sha256,
@@ -871,47 +795,22 @@ def fetch_file(
         show_progress=show_progress,
         record_provenance=record_provenance,
         allow_empty=allow_empty,
+        reject_empty=reject_empty,
+        explicit_output=explicit_output,
+        archive_decompression=archive_decompression,
+        html_conversion=html_conversion,
         resume=resume,
-        raw=raw,
+        resume_if_possible=resume_if_possible,
         http_representation=http_representation,
-        expire_after=expire_after,
+        expiry=expiry,
         return_stale_on_error=return_stale_on_error,
         validator=validator,
         offline=offline,
     )
-    hit, cached, refresh = _check_existing_cache(
-        config.full_path,
-        download_url,
-        force=force,
-        expiry=config.expiry,
-        expected_sha256=expected_sha256,
-        expected_size=expected_size,
-        reject_empty=config.reject_empty,
-        validator=validator,
-        http_representation=http_representation,
-    )
+    hit, cached, refresh = _check_existing_cache(config)
     if hit:
         return config.full_path
-    return _execute_fetch(
-        config,
-        download_url,
-        cached=cached,
-        refresh=refresh,
-        timeout=timeout,
-        chunk_size=chunk_size,
-        progress_callback=progress_callback,
-        expected_sha256=expected_sha256,
-        expected_size=expected_size,
-        max_bytes=max_bytes,
-        max_retries=max_retries,
-        show_progress=show_progress,
-        record_provenance=record_provenance,
-        allow_empty=allow_empty,
-        http_representation=http_representation,
-        return_stale_on_error=return_stale_on_error,
-        validator=validator,
-        offline=offline,
-    )
+    return _execute_fetch(config, cached=cached, refresh=refresh)
 
 
 def fetch_and_transform(

@@ -55,6 +55,7 @@ jobs:
           python -m examples.reference_dna_materialization
       - name: Publish coverage to Coveralls
         if: matrix.os == 'ubuntu-latest'
+        continue-on-error: true
         uses: coverallsapp/github-action@v2.2.3
         with:
           flag-name: ${{ matrix.os }}-python-${{ matrix.python-version }}-${{ matrix.dependencies }}
@@ -62,10 +63,11 @@ jobs:
 
   finish-coverage:
     needs: build
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - name: Finalize parallel coverage
+        continue-on-error: true
         uses: coverallsapp/github-action@v2.2.3
         with:
           parallel-finished: true

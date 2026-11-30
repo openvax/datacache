@@ -30,7 +30,7 @@ from ._streaming import (
     refuse_if_over,
 )
 from .common import source_suffix
-from .integrity import FileValidationError, validate_file
+from .integrity import FileValidationError, run_validator, validate_file
 from .progress import Progress, should_show_progress
 from .retries import DEFAULT_MAX_RETRIES, DEFAULT_RETRY_BACKOFF, DEFAULT_RETRY_MAX_DELAY
 from .space import InsufficientSpaceError, free_disk_bytes, is_enospc
@@ -87,42 +87,6 @@ def choose_zip_member(infos, filename, warn=True):
     return chosen
 
 
-def _transform_staged_file(
-        tmp_path,
-        staged_path,
-        *,
-        filename,
-        unzip,
-        gunzip,
-        explicit_output,
-        show_progress,
-        max_bytes,
-        needed_state):
-    """Write the decompressed or HTML-converted bytes from ``tmp_path`` into ``staged_path``."""
-    facade = _facade()
-    choose_fn = getattr(facade, "_choose_zip_member", choose_zip_member)
-    copy_progress_fn = getattr(facade, "_copy_with_progress", copy_with_progress)
-    if unzip:
-        with zipfile.ZipFile(tmp_path) as z:
-            infos = [info for info in z.infolist() if not info.is_dir()]
-            if not infos:
-                raise ValueError("Empty zip archive")
-            # Never extract stored paths: stream one member's contents.
-            chosen = choose_fn(infos, filename, warn=explicit_output is not False)
-            if needed_state["bytes"] is None and chosen.file_size is not None:
-                needed_state["bytes"] = chosen.file_size
-            refuse_if_over(chosen.file_size, max_bytes)
-            with z.open(chosen) as src, open(staged_path, "wb") as dst:
-                copy_progress_fn(src, dst, show_progress, chosen.file_size, max_bytes)
-    elif gunzip:
-        with gzip.GzipFile(tmp_path) as src, open(staged_path, "wb") as dst:
-            copy_progress_fn(src, dst, show_progress, max_bytes=max_bytes)
-    else:
-        import pandas as pd
-        df = pd.read_html(tmp_path, header=0)[0]
-        df.to_csv(staged_path, sep=',', index=False, encoding='utf-8')
-
-
 def download_and_decompress_if_necessary(
         full_path,
         download_url,
@@ -161,11 +125,13 @@ def download_and_decompress_if_necessary(
     """
     facade = _facade()
     download_temp_fn = getattr(facade, "_download_to_temp_file", download_to_temp_file)
+    choose_fn = getattr(facade, "_choose_zip_member", choose_zip_member)
+    copy_progress_fn = getattr(facade, "_copy_with_progress", copy_with_progress)
     open_fn = getattr(facade, "open_staging_file", open_staging_file)
     remove_fn = getattr(facade, "remove_staging_file", remove_staging_file)
     validate_fn = getattr(facade, "validate_file", validate_file)
     publish_fn = getattr(facade, "publish_file", publish_file)
-    run_validator_fn = facade.run_validator
+    run_validator_fn = getattr(facade, "run_validator", run_validator)
 
     logger.info("Downloading %s to %s", download_url, full_path)
     full_path = os.fspath(full_path)
@@ -211,23 +177,31 @@ def download_and_decompress_if_necessary(
         raise FileValidationError(full_path, "download has %s" % error) from error
 
     staged_path = tmp_path
-    needed_state = {"bytes": expected_size}
+    needed_bytes = expected_size
     try:
         try:
             if unzip or gunzip or html:
                 with open_fn(directory=out_dir, prefix=".datacache-install-") as tmp:
                     staged_path = tmp.name
-                _transform_staged_file(
-                    tmp_path,
-                    staged_path,
-                    filename=filename,
-                    unzip=unzip,
-                    gunzip=gunzip,
-                    explicit_output=explicit_output,
-                    show_progress=show_progress,
-                    max_bytes=max_bytes,
-                    needed_state=needed_state,
-                )
+                if unzip:
+                    with zipfile.ZipFile(tmp_path) as z:
+                        infos = [info for info in z.infolist() if not info.is_dir()]
+                        if not infos:
+                            raise ValueError("Empty zip archive")
+                        # Never extract stored paths: stream one member's contents.
+                        chosen = choose_fn(infos, filename, warn=explicit_output is not False)
+                        if needed_bytes is None and chosen.file_size is not None:
+                            needed_bytes = chosen.file_size
+                        refuse_if_over(chosen.file_size, max_bytes)
+                        with z.open(chosen) as src, open(staged_path, "wb") as dst:
+                            copy_progress_fn(src, dst, show_progress, chosen.file_size, max_bytes)
+                elif gunzip:
+                    with gzip.GzipFile(tmp_path) as src, open(staged_path, "wb") as dst:
+                        copy_progress_fn(src, dst, show_progress, max_bytes=max_bytes)
+                else:
+                    import pandas as pd
+                    df = pd.read_html(tmp_path, header=0)[0]
+                    df.to_csv(staged_path, sep=',', index=False, encoding='utf-8')
                 if reject_empty and os.path.getsize(staged_path) == 0:
                     raise FileValidationError(full_path, "installed file is empty; pass allow_empty=True if an empty file is expected")
             try:
@@ -249,9 +223,9 @@ def download_and_decompress_if_necessary(
                         http_representation=http_representation)
                 except OSError as error:
                     logger.debug("Could not describe provenance for %s: %s", full_path, error)
-            if needed_state["bytes"] is None:
+            if needed_bytes is None:
                 try:
-                    needed_state["bytes"] = os.path.getsize(staged_path)
+                    needed_bytes = os.path.getsize(staged_path)
                 except OSError:
                     pass
             publish_fn(staged_path, full_path, record)
@@ -266,7 +240,7 @@ def download_and_decompress_if_necessary(
         if is_enospc(error) and not isinstance(error, InsufficientSpaceError):
             raise InsufficientSpaceError(
                 full_path,
-                needed_bytes=needed_state["bytes"],
+                needed_bytes=needed_bytes,
                 free_bytes=free_disk_bytes(full_path),
             ) from error
         raise

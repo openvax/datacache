@@ -441,7 +441,7 @@ def _path_text(value, what):
 _INCIDENTAL_FILES = (".DS_Store", "Thumbs.db", "desktop.ini")
 
 
-def _is_data_entry(entry):
+def _classify_entry(entry):
     """Classify a directory entry as ``'dir'``, ``'data'``, or ``None``."""
     try:
         if entry.is_dir(follow_symlinks=False):
@@ -461,7 +461,7 @@ def _holds_data(directory):
         try:
             with os.scandir(pending.pop()) as entries:
                 for entry in entries:
-                    kind = _is_data_entry(entry)
+                    kind = _classify_entry(entry)
                     if kind == "dir":
                         pending.append(entry.path)
                     elif kind == "data":
