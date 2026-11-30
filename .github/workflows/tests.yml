@@ -54,6 +54,7 @@ jobs:
           python -m examples.versioned_datasets
           python -m examples.reference_dna_materialization
       - name: Publish coverage to Coveralls
+        if: matrix.os == 'ubuntu-latest'
         uses: coverallsapp/github-action@v2.2.3
         with:
           flag-name: ${{ matrix.os }}-python-${{ matrix.python-version }}-${{ matrix.dependencies }}
