@@ -10,6 +10,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+"""Directory-scoped ``Cache`` object for downloading, inspecting, and deleting files."""
+
 from os.path import realpath
 from os import fspath, remove, scandir, stat
 from shutil import rmtree
@@ -61,8 +63,6 @@ class Cache:
             common.get_data_dir(subdir) if cache_root is None else fspath(cache_root))
 
         # Track explicit filenames as well as inferred names for deletion.
-        # TODO: handle decompression separately from download,
-        # so we can use copies of compressed files we've already downloaded
         self._local_paths = {}
 
     def delete_url(self, url):

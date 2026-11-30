@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+"""SQLite database builder and schema helper class for cached tables."""
+
 import logging
 import sqlite3
 import string

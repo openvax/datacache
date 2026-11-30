@@ -50,11 +50,11 @@ packages = ["datacache"]
 [project.urls]
 "Homepage" = "https://github.com/openvax/datacache"
 "Bug Tracker" = "https://github.com/openvax/datacache/issues"
-"Documentation" = "https://github.com/openvax/datacache#readme"
+"Documentation" = "https://openvax.github.io/datacache/"
 
 [tool.ruff.lint]
 select = ["E", "F"]
-ignore = ["E501", "F841", "E731", "E741", "E722", "E721"]
+ignore = ["E501", "E741", "E721"]
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]

@@ -163,6 +163,7 @@ def read_json(path, limit=1024 * 1024, *, unique_keys=False):
 
 
 def write_json(path, value, mode=0o600):
+    """Atomically serialize ``value`` as UTF-8 JSON to ``path`` with ``mode`` permissions."""
     path = Path(path)
     fd, temporary = tempfile.mkstemp(prefix='.datacache-json-', dir=path.parent)
     try:

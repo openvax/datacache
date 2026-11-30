@@ -282,6 +282,7 @@ def prune_root(root, *, keep=1, apply=False):
 
 
 def build_parser():
+    """Build and return the argument parser for the ``datacache`` CLI."""
     parser = HelpArgumentParser(
         prog="datacache",
         description=(
@@ -344,6 +345,7 @@ def build_parser():
 
 
 def run(argv=None):
+    """Entry point for the ``datacache`` command-line interface."""
     parser = build_parser()
     enable_argcomplete(parser)
     args = parser.parse_args(argv)

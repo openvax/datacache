@@ -10,6 +10,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+"""File size and SHA-256 digest validation for cached and staged files."""
+
 import hashlib
 import os
 import re
@@ -41,6 +43,38 @@ class FileValidationError(ValueError):
         self.path = os.fspath(path)
         self.reason = reason
         super().__init__("%s: %s" % (self.path, reason))
+
+
+def run_validator(validator, path, reported_path, description):
+    """Run an optional content validator callback and translate rejection into ``FileValidationError``.
+
+    Parameters
+    ----------
+    validator : callable or None
+        Optional callable ``validator(path)`` that rejects content by raising
+        an exception or returning ``False``. If ``None``, this is a no-op.
+    path : str or os.PathLike
+        Path to the staged or cached file or tree passed to ``validator``.
+    reported_path : str or os.PathLike
+        Destination path reported on any raised ``FileValidationError``.
+    description : str
+        Short human-readable label for the validated target (for example
+        ``"downloaded file"`` or ``"cached file"``).
+
+    Raises
+    ------
+    FileValidationError
+        If ``validator(path)`` raises an exception or returns ``False``.
+    """
+    if validator is None:
+        return
+    try:
+        accepted = validator(path)
+    except Exception as error:
+        raise FileValidationError(
+            reported_path, "%s failed validation: %s" % (description, error)) from error
+    if accepted is False:
+        raise FileValidationError(reported_path, "%s failed validation" % description)
 
 
 def validate_expectations(expected_sha256, expected_size):

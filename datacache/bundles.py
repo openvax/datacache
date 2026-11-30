@@ -413,8 +413,16 @@ class VersionedDatasetRegistry:
             raise ValueError('store_path must be callable')
         if store_path is None:
             # A root callable is consulted on every lookup, so it can change.
-            root = cache_dir if cache_dir is not None else lambda: cache_root
-            self._store_path = lambda name, version: Path(root()) / name / version
+            if cache_dir is not None:
+                root = cache_dir
+            else:
+                def root():
+                    return cache_root
+
+            def default_store_path(name, version):
+                return Path(root()) / name / version
+
+            self._store_path = default_store_path
         else:
             self._store_path = store_path
         # Custom store paths, resolved and checked once on first use.
