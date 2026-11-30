@@ -34,15 +34,20 @@ def test_raw_payload_validation_progress_provenance_and_reuse(source, tmp_path, 
                    record_provenance=True, chunk_size=7,
                    progress_callback=lambda *args: events.append(args))
     if api == 'destination':
-        call = lambda: fetch_file(source.as_uri(), destination=tmp_path / 'result.csv', **options)
+        def call():
+            return fetch_file(source.as_uri(), destination=tmp_path / 'result.csv', **options)
     elif api == 'filename':
-        call = lambda: fetch_file(source.as_uri(), filename='result.csv',
-                                 cache_root=tmp_path / 'cache', **options)
+        def call():
+            return fetch_file(source.as_uri(), filename='result.csv',
+                              cache_root=tmp_path / 'cache', **options)
     elif api == 'cache':
         cache = Cache(cache_root=tmp_path / 'cache')
-        call = lambda: cache.fetch(source.as_uri(), filename='result.csv', **options)
+
+        def call():
+            return cache.fetch(source.as_uri(), filename='result.csv', **options)
     else:
-        call = lambda: fetch_file(source.as_uri(), cache_root=tmp_path / 'cache', **options)
+        def call():
+            return fetch_file(source.as_uri(), cache_root=tmp_path / 'cache', **options)
     path = Path(call())
     assert path.read_bytes() == payload
     assert api == 'inferred' or path.name == 'result.csv'

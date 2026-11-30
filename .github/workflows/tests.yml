@@ -54,11 +54,20 @@ jobs:
           python -m examples.versioned_datasets
           python -m examples.reference_dna_materialization
       - name: Publish coverage to Coveralls
-        # Coverage upload is best-effort: parallel matrix jobs race to post to
-        # the same Coveralls build, and the loser gets a "build already closed"
-        # error. Don't let that flake fail the whole test run.
-        continue-on-error: true
         uses: coverallsapp/github-action@v2.2.3
+        with:
+          flag-name: ${{ matrix.os }}-python-${{ matrix.python-version }}-${{ matrix.dependencies }}
+          parallel: true
+
+  finish-coverage:
+    needs: build
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Finalize parallel coverage
+        uses: coverallsapp/github-action@v2.2.3
+        with:
+          parallel-finished: true
 
   archive-windows:
     runs-on: windows-latest

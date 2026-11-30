@@ -10,6 +10,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+"""Table specification and DataFrame conversion helpers for SQLite databases."""
+
 import datetime
 
 from .database import fold_identifier

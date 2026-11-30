@@ -10,33 +10,63 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from contextlib import closing
+"""Download, validate, decompress, and atomically publish cached files."""
+
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-import gzip
-import io
 import logging
 import math
 import os
+from shutil import copyfileobj as copyfileobj
 import stat
+from tempfile import TemporaryDirectory
 import time
+from uuid import uuid4 as uuid4
 import warnings
-from shutil import copyfileobj
-from tempfile import gettempdir, TemporaryDirectory
-from uuid import uuid4
-import zipfile
-import urllib.parse
 
 from . import common, provenance
-from .common import build_local_filename, parse_content_length, source_suffix
-from .integrity import FileValidationError, validate_expectations, validate_file
-from .inspection import path_exists
-from .offline import offline_source, require_online
-from .progress import Progress, should_show_progress
-from .retries import (
-    DEFAULT_MAX_RETRIES, DEFAULT_RETRY_BACKOFF, DEFAULT_RETRY_MAX_DELAY,
-    error_description, is_retryable_http_error, retry_delay, validate_retry_options,
+from ._decompress import (
+    choose_zip_member as _choose_zip_member,  # noqa: F401
+    copy_with_progress as _copy_with_progress,  # noqa: F401
+    download_and_decompress_if_necessary as _download_and_decompress_if_necessary,
 )
-from .space import InsufficientSpaceError, free_disk_bytes, is_enospc, translate_enospc
+from ._staging import (
+    normal_creation_mode as normal_creation_mode,
+    open_staging_file as open_staging_file,
+    publish_file,
+    publish_staged_file as _publish_staged_file,  # noqa: F401
+    remove_staging_file as remove_staging_file,
+)
+from ._streaming import (
+    DEFAULT_CHUNK_SIZE,
+    EmptyResponse as EmptyResponse,
+    LimitedWriter as LimitedWriter,
+    MaxBytesExceeded as MaxBytesExceeded,
+    download_to_temp_file as _download_to_temp_file,  # noqa: F401
+    fetch_bytes as fetch_bytes,
+    http_chunks as http_chunks,
+    refuse_if_over as refuse_if_over,
+    stream_to_file as _stream_to_file,  # noqa: F401
+    validate_limit,
+    validate_size_within_limit,
+    with_retries as _with_retries,  # noqa: F401
+)
+from .common import (
+    build_local_filename,
+    parse_content_length as parse_content_length,
+    source_suffix,
+)
+from .inspection import path_exists
+from .integrity import FileValidationError, validate_expectations, validate_file
+from .offline import require_online
+from .retries import (
+    DEFAULT_MAX_RETRIES,
+    DEFAULT_RETRY_BACKOFF,
+    DEFAULT_RETRY_MAX_DELAY,
+    error_description,
+    validate_retry_options,
+)
+from .space import translate_enospc
 
 logger = logging.getLogger(__name__)
 
@@ -55,740 +85,6 @@ def __getattr__(name):
         import requests
         return requests
     raise AttributeError("module %r has no attribute %r" % (__name__, name))
-
-# Number of bytes to read/write at a time when streaming a download to disk.
-DEFAULT_CHUNK_SIZE = 2 ** 20  # 1 MB
-
-
-class EmptyResponse(Exception):
-    """A transfer completed without error but delivered no bytes.
-
-    A withdrawn upstream record or a misbehaving edge server can answer with a
-    clean, empty 200. HTTP attempts retry it like a transient failure.
-    """
-
-
-class MaxBytesExceeded(Exception):
-    """Writing more would make a file larger than the caller's max_bytes.
-
-    Never retried: the same request would deliver the same oversized bytes.
-    """
-
-
-def validate_limit(name, value):
-    """Raise ValueError unless value is None (no limit) or a non-negative integer."""
-    if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 0):
-        raise ValueError("%s must be a non-negative integer" % name)
-
-
-def validate_size_within_limit(size, max_bytes, what="expected_size"):
-    """Raise ValueError when a known size can never fit within max_bytes."""
-    if max_bytes is not None and size is not None and size > max_bytes:
-        raise ValueError("%s %d is larger than max_bytes %d" % (what, size, max_bytes))
-
-
-def refuse_if_over(size, max_bytes):
-    """Raise MaxBytesExceeded if size is more than max_bytes."""
-    if max_bytes is not None and size > max_bytes:
-        raise MaxBytesExceeded("more than max_bytes=%d bytes" % max_bytes)
-
-
-class LimitedWriter:
-    """A file that refuses any write that would take it past max_bytes.
-
-    The refused write raises MaxBytesExceeded before anything is written, so
-    the file never holds more than max_bytes bytes.
-    """
-
-    def __init__(self, file, max_bytes):
-        self.file = file
-        self.max_bytes = max_bytes
-        self.written = 0
-
-    def write(self, data):
-        refuse_if_over(self.written + len(data), self.max_bytes)
-        self.written += len(data)
-        return self.file.write(data)
-
-
-def http_chunks(response, chunk_size, http_representation):
-    """Stream chunks of one HTTP representation, preserving Requests transport errors.
-
-    Parameters
-    ----------
-    response : requests.Response
-        Streaming HTTP response object.
-    chunk_size : int
-        Maximum number of bytes per yielded chunk.
-    http_representation : {"decoded", "encoded"}
-        ``"decoded"`` yields ``response.iter_content`` chunks with HTTP
-        ``Content-Encoding`` decoded. ``"encoded"`` streams raw body bytes
-        via ``response.raw.stream(..., decode_content=False)`` (removing HTTP
-        chunk framing while keeping ``Content-Encoding`` intact) and translates
-        urllib3 transport exceptions to Requests exceptions.
-
-    Yields
-    ------
-    bytes
-        Consecutive chunks from the response body.
-    """
-    if http_representation == "decoded":
-        yield from response.iter_content(chunk_size=chunk_size)
-        return
-    import requests
-    from urllib3.exceptions import ProtocolError, ReadTimeoutError, SSLError
-    try:
-        # urllib3 still removes HTTP chunk framing; Content-Encoding stays intact.
-        yield from response.raw.stream(chunk_size, decode_content=False)
-    except ProtocolError as error:
-        raise requests.exceptions.ChunkedEncodingError(error) from error
-    except ReadTimeoutError as error:
-        raise requests.ConnectionError(error) from error
-    except SSLError as error:
-        raise requests.exceptions.SSLError(error) from error
-
-
-def _stream_to_file(
-        download_url,
-        file_handle,
-        timeout=None,
-        chunk_size=DEFAULT_CHUNK_SIZE,
-        progress_callback=None,
-        max_bytes=None,
-        http_representation="decoded",
-        offline=None):
-    """
-    Stream the contents of `download_url` into an already-open binary file
-    handle, one chunk at a time, so the entire payload never has to be held in
-    memory at once.
-
-    This performs one attempt. _download_to_temp_file owns retries and creates
-    a fresh staging file for each attempt.
-
-    If `progress_callback` is given it is called as
-    ``progress_callback(bytes_downloaded, total_bytes)`` after each chunk is
-    written, where `total_bytes` is taken from the server's Content-Length
-    header (or None when the server doesn't report a size). This lets callers
-    drive an application's own progress display instead of the built-in bar.
-
-    max_bytes, if given, is checked before each write, so no more than that
-    many bytes are ever written; a larger Content-Length is refused before
-    the body is read. Exceeding it raises MaxBytesExceeded.
-
-    Returns the total number of bytes written.
-    """
-    require_online(download_url, offline=offline)
-    bytes_downloaded = 0
-    target_name = getattr(file_handle, "name", None)
-    if max_bytes is not None:
-        file_handle = LimitedWriter(file_handle, max_bytes)
-        # Never read, and so never decode, much more than the limit at once.
-        chunk_size = min(chunk_size, max_bytes + 1)
-
-    def report(total_bytes):
-        if progress_callback is not None:
-            progress_callback(bytes_downloaded, total_bytes)
-
-    def write_chunk(chunk, total_bytes):
-        try:
-            file_handle.write(chunk)
-        except OSError as error:
-            if is_enospc(error):
-                target = target_name if isinstance(target_name, (str, os.PathLike)) else "."
-                raise InsufficientSpaceError(
-                    target,
-                    needed_bytes=total_bytes,
-                    free_bytes=free_disk_bytes(target),
-                ) from error
-            raise
-
-    if urllib.parse.urlsplit(download_url).scheme.lower() in ("http", "https"):
-        import requests
-        headers = {"User-Agent": common.USER_AGENT}
-        if http_representation == "encoded":
-            # Avoid negotiated compression, but preserve any encoding the source
-            # supplies anyway (for example a deposited gzip file named .rds).
-            headers["Accept-Encoding"] = "identity"
-        with closing(requests.get(download_url, headers=headers,
-                                  timeout=timeout, stream=True)) as response:
-            response.raise_for_status()
-            # Requests decodes content encoding before yielding chunks; a wire
-            # length is not a valid total for the bytes we write in that case.
-            encoding = response.headers.get("Content-Encoding", "identity").strip().lower()
-            total_bytes = (parse_content_length(response.headers.get("Content-Length"))
-                           if encoding == "identity" or http_representation == "encoded" else None)
-            # Chunked transfer makes Content-Length meaningless (RFC 9112).
-            if "Transfer-Encoding" in response.headers:
-                total_bytes = None
-            refuse_if_over(total_bytes or 0, max_bytes)
-            for chunk in http_chunks(response, chunk_size, http_representation):
-                if not chunk:
-                    # skip keep-alive chunks that carry no data
-                    continue
-                write_chunk(chunk, total_bytes)
-                bytes_downloaded += len(chunk)
-                report(total_bytes)
-    else:
-        # Only file and FTP URLs need urllib.request (which loads http.client,
-        # email and ssl), so importing this module doesn't load it.
-        from urllib.request import Request, urlopen
-        req = Request(download_url)
-        with urlopen(req, data=None, timeout=timeout) as response:
-            total_bytes = parse_content_length(response.headers.get("Content-Length"))
-            refuse_if_over(total_bytes or 0, max_bytes)
-            while True:
-                chunk = response.read(chunk_size)
-                if not chunk:
-                    break
-                write_chunk(chunk, total_bytes)
-                bytes_downloaded += len(chunk)
-                report(total_bytes)
-    return bytes_downloaded
-
-
-def _with_retries(
-        download_url,
-        attempt,
-        *,
-        max_retries=DEFAULT_MAX_RETRIES,
-        retry_backoff=DEFAULT_RETRY_BACKOFF,
-        retry_max_delay=DEFAULT_RETRY_MAX_DELAY,
-        may_retry=None):
-    """Return attempt(), retrying transient HTTP(S) failures.
-
-    Connection errors, 408/429/5xx responses and empty bodies (EmptyResponse)
-    are retried with doubling backoff capped by retry_max_delay; Retry-After is
-    honored within that cap. Other schemes and other errors are not retried,
-    nor is any failure for which may_retry(error) is false. Options must
-    already be validated.
-    """
-    http = urllib.parse.urlsplit(download_url).scheme.lower() in ("http", "https")
-    backoff = retry_backoff
-    for number in range(max_retries + 1):
-        try:
-            return attempt()
-        except BaseException as error:
-            retryable = isinstance(error, EmptyResponse) or is_retryable_http_error(error)
-            if not http or not retryable or (may_retry is not None and not may_retry(error)):
-                raise
-            if number == max_retries:
-                logger.warning("HTTP download failed after %d attempt(s): %s",
-                               number + 1, error_description(error))
-                raise
-            delay = retry_delay(error, backoff, retry_max_delay)
-            if delay is None:
-                logger.warning("HTTP download attempt %d/%d failed (%s); Retry-After exceeds retry_max_delay",
-                               number + 1, max_retries + 1, error_description(error))
-                raise
-            logger.warning("HTTP download attempt %d/%d failed (%s); retrying in %.3g seconds",
-                           number + 1, max_retries + 1, error_description(error), delay)
-            if delay:
-                time.sleep(delay)
-            backoff *= 2  # retry_delay caps it at retry_max_delay.
-
-
-def _download_to_temp_file(
-        download_url,
-        timeout=None,
-        base_name="download",
-        chunk_size=DEFAULT_CHUNK_SIZE,
-        progress_callback=None,
-        directory=None,
-        *,
-        max_retries=DEFAULT_MAX_RETRIES,
-        retry_backoff=DEFAULT_RETRY_BACKOFF,
-        retry_max_delay=DEFAULT_RETRY_MAX_DELAY,
-        show_progress=False,
-        allow_empty=True,
-        max_bytes=None,
-        http_representation="decoded",
-        offline=None,
-        report_path=None,
-        needed_bytes=None):
-
-    retry_backoff, retry_max_delay = validate_retry_options(max_retries, retry_backoff, retry_max_delay)
-    if not download_url:
-        raise ValueError("URL not provided")
-
-    callback_failed = False
-
-    def attempt():
-        nonlocal callback_failed
-        callback_failed = False
-        tmp_path = None
-
-        def report(done, total):
-            nonlocal callback_failed
-            try:
-                progress(done, total)
-                if progress_callback is not None:
-                    progress_callback(done, total)
-            except BaseException:
-                callback_failed = True
-                raise
-
-        try:
-            with Progress(show_progress, "Downloading") as progress, open_staging_file(
-                    directory=directory, suffix='.tmp', prefix=base_name) as tmp:
-                tmp_path = tmp.name
-                count = _stream_to_file(
-                    download_url,
-                    tmp,
-                    timeout=timeout,
-                    chunk_size=chunk_size,
-                    progress_callback=report if progress_callback is not None or progress.enabled else None,
-                    max_bytes=max_bytes,
-                    http_representation=http_representation,
-                    offline=offline)
-                if count == 0:
-                    progress(0, 0)
-                    if not allow_empty:
-                        raise EmptyResponse("the transfer delivered no bytes")
-            return tmp_path
-        except BaseException as error:
-            if tmp_path is not None:
-                remove_staging_file(tmp_path)
-            if isinstance(error, InsufficientSpaceError):
-                target = report_path if report_path is not None else (tmp_path or directory or ".")
-                needed = error.needed_bytes if error.needed_bytes is not None else needed_bytes
-                raise InsufficientSpaceError(
-                    target,
-                    needed_bytes=needed,
-                    free_bytes=free_disk_bytes(target),
-                ) from (error.__cause__ or error)
-            if is_enospc(error):
-                target = report_path if report_path is not None else (tmp_path or directory or ".")
-                raise InsufficientSpaceError(
-                    target,
-                    needed_bytes=needed_bytes,
-                    free_bytes=free_disk_bytes(target),
-                ) from error
-            raise
-
-    return _with_retries(
-        download_url, attempt, max_retries=max_retries, retry_backoff=retry_backoff,
-        retry_max_delay=retry_max_delay, may_retry=lambda error: not callback_failed)
-
-
-def fetch_bytes(
-        download_url,
-        *,
-        timeout=None,
-        max_retries=DEFAULT_MAX_RETRIES,
-        retry_backoff=DEFAULT_RETRY_BACKOFF,
-        retry_max_delay=DEFAULT_RETRY_MAX_DELAY,
-        allow_empty=False,
-        max_bytes=None,
-        offline=None):
-    """
-    Return a remote resource's bytes in memory, transferred and retried
-    exactly as fetch_file downloads are. Nothing is written to disk.
-
-    Meant for small resources such as directory listings and metadata: the
-    whole body is held in memory. It also works where a cache is read-only.
-
-    Parameters
-    ----------
-    download_url : str
-        HTTP, HTTPS, FTP, or file:// URL.
-
-    timeout, max_retries, retry_backoff, retry_max_delay : optional
-        As for fetch_file: a per-attempt timeout (None waits indefinitely),
-        and retries of connection errors, 408/429/5xx responses and empty
-        bodies with capped backoff that honors Retry-After. Only HTTP(S)
-        transfers are retried.
-
-    allow_empty : bool, optional
-        Accept an empty body, default False. An empty HTTP response is
-        otherwise retried as transient, then rejected with ValueError.
-
-    max_bytes : int, optional
-        The largest body to accept, after HTTP transfer decoding. It is
-        checked before each chunk is kept, so the returned bytes never grow
-        past it, and the body is read in chunks no larger than the limit. A
-        larger body raises ValueError without retrying. Default None: no limit.
-
-    offline : bool or None, optional
-        Explicitly forbid (``True``) or allow (``False``) remote network
-        transfers. Default ``None`` honors ``DATACACHE_OFFLINE`` and
-        ``OPENVAX_OFFLINE``. Remote URLs raise ``OfflineError`` when
-        offline; ``file://`` URLs are always allowed.
-
-    Returns
-    -------
-    bytes
-        Downloaded response body.
-
-    Raises
-    ------
-    ValueError
-        For invalid options, an empty body (unless ``allow_empty=True``), or a
-        body larger than ``max_bytes``.
-    OfflineError
-        When offline mode forbids a remote transfer.
-    requests.RequestException
-        For HTTP failures, preserved after retry exhaustion.
-    urllib.error.URLError
-        For file and FTP failures.
-    """
-    retry_backoff, retry_max_delay = validate_retry_options(max_retries, retry_backoff, retry_max_delay)
-    if not isinstance(download_url, str) or not download_url:
-        raise ValueError("URL not provided")
-    if not isinstance(allow_empty, bool):
-        raise ValueError("allow_empty must be a boolean")
-    validate_limit("max_bytes", max_bytes)
-    if max_bytes == 0 and not allow_empty:
-        raise ValueError("max_bytes=0 allows only an empty body; pass allow_empty=True")
-    offline_source(offline)
-
-    def attempt():
-        buffer = io.BytesIO()
-        _stream_to_file(download_url, buffer, timeout=timeout, max_bytes=max_bytes, offline=offline)
-        if not buffer.getbuffer().nbytes and not allow_empty:
-            raise EmptyResponse("the transfer delivered no bytes")
-        return buffer.getvalue()
-
-    try:
-        return _with_retries(
-            download_url, attempt, max_retries=max_retries,
-            retry_backoff=retry_backoff, retry_max_delay=retry_max_delay)
-    except EmptyResponse as error:
-        raise ValueError(
-            "%s returned no bytes; pass allow_empty=True if an empty body is expected"
-            % provenance.redact_url(download_url)) from error
-    except MaxBytesExceeded as error:
-        raise ValueError("%s returned %s" % (provenance.redact_url(download_url), error)) from error
-
-
-def open_staging_file(directory=None, prefix=".datacache-", suffix="", mode=0o600):
-    """Create a unique sibling staging file exclusively, honoring umask.
-
-    Unlike calling ``chmod`` after ``NamedTemporaryFile``, exclusive creation
-    with the desired ``mode`` lets the OS apply umask without reading or
-    changing process-global state. Callers own cleanup after closing the
-    returned binary file.
-
-    Parameters
-    ----------
-    directory : str or os.PathLike or None, optional
-        Directory in which to create the staging file. Defaults to the system
-        temporary directory.
-    prefix : str, optional
-        Filename prefix for the staging file. Default is ``".datacache-"``.
-    suffix : str, optional
-        Filename suffix for the staging file. Default is ``""``.
-    mode : int, optional
-        File creation permission bits passed to ``os.open``. Default is
-        ``0o600``.
-
-    Returns
-    -------
-    io.BufferedRandom
-        Open binary file object positioned at byte 0; its path is ``file.name``.
-
-    Raises
-    ------
-    FileExistsError
-        If a unique staging filename could not be allocated after 100 attempts.
-    OSError
-        If the staging file cannot be created in ``directory``.
-    """
-    directory = gettempdir() if directory is None else directory
-    for _ in range(100):
-        path = os.path.join(directory, prefix + uuid4().hex + suffix)
-        try:
-            return open(path, "x+b", opener=lambda name, flags: os.open(name, flags, mode))
-        except FileExistsError:
-            continue
-    raise FileExistsError("Could not create a unique staging file in %s" % directory)
-
-
-def remove_staging_file(path):
-    """Remove a staging file if it exists, ignoring ``FileNotFoundError``.
-
-    Parameters
-    ----------
-    path : str or os.PathLike
-        Path to the staging file to unlink.
-    """
-    try:
-        os.remove(path)
-    except FileNotFoundError:
-        pass
-
-
-def normal_creation_mode(directory):
-    """Measure ordinary creation permissions using an empty, disposable file.
-
-    Never put data in this file: another user might open it before removal.
-    Actual download/conversion files remain private through validation.
-    """
-    probe_path = None
-    try:
-        with open_staging_file(
-                directory=directory, prefix=".datacache-mode-", mode=0o666) as probe:
-            probe_path = probe.name
-            return stat.S_IMODE(os.fstat(probe.fileno()).st_mode) & 0o777
-    finally:
-        if probe_path is not None:
-            remove_staging_file(probe_path)
-
-
-def _publish_staged_file(staged_path, full_path, mode=None):
-    """Apply normal creation or existing access permissions before publication.
-
-    Call only after writing and validation, so staging data stays private until
-    it is ready to publish. New files honor the destination's creation mode;
-    replacements preserve the existing regular file's access permissions. An
-    explicit mode overrides both. Returns the mode applied.
-    """
-    try:
-        existing = os.stat(full_path)
-    except FileNotFoundError:
-        if mode is None:
-            mode = normal_creation_mode(os.path.dirname(full_path) or ".")
-    else:
-        if not stat.S_ISREG(existing.st_mode):
-            raise FileValidationError(full_path, "expected a regular file")
-        if mode is None:
-            # Preserve rwx permissions, not setuid/setgid/sticky bits on new content.
-            mode = stat.S_IMODE(existing.st_mode) & 0o777
-    os.chmod(staged_path, mode)
-    os.replace(staged_path, full_path)
-    return mode
-
-
-def publish_file(staged_path, full_path, record=None):
-    """Publish a validated staging file atomically, keeping its provenance record truthful.
-
-    Any provenance record of the previous bytes is removed first, so an
-    interruption leaves the new file unrecorded rather than misdescribed.
-    ``record`` (JSON text from ``provenance.describe``) is then written with
-    the file's own permissions without execute bits, so a private file keeps a
-    private record. Provenance updates are best effort: failing to write or
-    remove a sidecar never fails publication.
-
-    Parameters
-    ----------
-    staged_path : str or os.PathLike
-        Path to the validated private staging file to publish.
-    full_path : str or os.PathLike
-        Final destination path to replace atomically.
-    record : str or None, optional
-        Optional JSON provenance sidecar text to write after publication.
-    """
-    try:
-        provenance.remove(full_path)
-    except OSError as error:
-        logger.warning("Could not remove the provenance record for %s: %s", full_path, error)
-    mode = _publish_staged_file(staged_path, full_path)
-    if record is None:
-        return
-    staged_record = None
-    try:
-        with open_staging_file(
-                directory=os.path.dirname(full_path) or ".",
-                prefix=".datacache-provenance-") as output:
-            staged_record = output.name
-            output.write(record.encode("utf-8"))
-        _publish_staged_file(staged_record, provenance.sidecar_path(full_path), mode & 0o666)
-    except (OSError, ValueError) as error:
-        logger.debug("Could not record provenance for %s: %s", full_path, error)
-    finally:
-        if staged_record is not None:
-            remove_staging_file(staged_record)
-
-
-def _copy_with_progress(source, destination, show_progress, total=None, max_bytes=None):
-    if max_bytes is not None:
-        destination = LimitedWriter(destination, max_bytes)
-    if not should_show_progress(show_progress):
-        return copyfileobj(source, destination)
-    with Progress(show_progress, "Decompressing", total) as progress:
-        completed = 0
-        while True:
-            chunk = source.read(DEFAULT_CHUNK_SIZE)
-            if not chunk:
-                break
-            destination.write(chunk)
-            completed += len(chunk)
-            progress(completed, total)
-
-
-def _choose_zip_member(infos, filename, warn=True):
-    """Pick the archive member to install as filename.
-
-    Prefer the member stored at exactly that name, then a member with that
-    name, ignoring case, in any folder: nearest the archive root first, then
-    exact case, then the largest. Otherwise install the largest member,
-    warning (if warn) when that was a guess among several.
-    """
-    chosen = next((info for info in infos if info.filename == filename), None)
-    if chosen is not None:
-        return chosen
-    paths = {info: info.filename.replace("\\", "/") for info in infos}
-    names = {info: path.rsplit("/", 1)[-1] for info, path in paths.items()}
-    depths = {info: sum(part not in ("", ".") for part in path.split("/")[:-1])
-              for info, path in paths.items()}
-    named = [info for info in infos if names[info].casefold() == filename.casefold()]
-    if named:
-        return min(named, key=lambda info: (
-            depths[info], names[info] != filename, -info.file_size))
-    chosen = max(infos, key=lambda info: info.file_size)
-    if warn and len(infos) > 1:
-        logger.warning("No ZIP member is named %s; installing the largest of %d members, %s",
-                       filename, len(infos), chosen.filename)
-    return chosen
-
-
-def _download_and_decompress_if_necessary(
-        full_path,
-        download_url,
-        timeout=None,
-        chunk_size=DEFAULT_CHUNK_SIZE,
-        progress_callback=None,
-        *,
-        decompress=None,
-        convert_html=None,
-        explicit_output=None,
-        expected_sha256=None,
-        expected_size=None,
-        max_retries=DEFAULT_MAX_RETRIES,
-        retry_backoff=DEFAULT_RETRY_BACKOFF,
-        retry_max_delay=DEFAULT_RETRY_MAX_DELAY,
-        show_progress=False,
-        record_provenance=False,
-        allow_empty=False,
-        validator=None,
-        max_bytes=None,
-        http_representation="decoded",
-        offline=None):
-    """
-    Download, transform and validate in sibling staging files, then publish
-    with one atomic replace. Expectations always describe installed bytes.
-
-    Unspecified transform flags retain the pre-1.8 literal-URL heuristics for
-    downstream callers (including pyensembl) using this private entry point.
-    Explicit flags use the parsed URL format, including download endpoints.
-    explicit_output=False marks an inferred cache key, which no archive member
-    can match, so installing the largest ZIP member is not reported as a guess.
-    Publishing always removes a stale provenance record; record_provenance
-    writes a new one describing the staged bytes.
-    An empty download or installed file is rejected unless allow_empty is true
-    or expected_size is 0; empty HTTP responses are retried first.
-    """
-    logger.info("Downloading %s to %s", download_url, full_path)
-    full_path = os.fspath(full_path)
-    filename = os.path.basename(full_path)
-    out_dir = os.path.dirname(full_path) or "."
-    src_suffix = source_suffix(download_url)
-    output_suffix = os.path.splitext(filename)[1].lower()
-    if decompress is None:
-        unzip = download_url.endswith("zip") and not filename.endswith("zip")
-        gunzip = download_url.endswith("gz") and not filename.endswith("gz")
-    else:
-        unzip = src_suffix == ".zip" and decompress
-        gunzip = src_suffix == ".gz" and decompress
-    if convert_html is None:
-        html = download_url.endswith(("html", "htm")) and full_path.endswith(".csv")
-    else:
-        html = convert_html and src_suffix in (".html", ".htm") and output_suffix == ".csv"
-    if html and max_bytes is not None:
-        raise ValueError("max_bytes can't bound HTML-to-CSV conversion; use raw=True for the HTML itself")
-    # expected_size=0 states that an empty file is the right result.
-    reject_empty = not allow_empty and expected_size != 0
-    try:
-        tmp_path = _download_to_temp_file(
-            download_url=download_url,
-            timeout=timeout,
-            base_name=".datacache-download-",
-            directory=out_dir,
-            chunk_size=chunk_size,
-            progress_callback=progress_callback,
-            max_retries=max_retries,
-            retry_backoff=retry_backoff,
-            retry_max_delay=retry_max_delay,
-            show_progress=show_progress,
-            allow_empty=not reject_empty,
-            max_bytes=max_bytes,
-            http_representation=http_representation,
-            offline=offline,
-            report_path=full_path,
-            needed_bytes=None if (unzip or gunzip or html) else expected_size)
-    except EmptyResponse as error:
-        raise FileValidationError(full_path, "downloaded file is empty; pass allow_empty=True if an empty file is expected") from error
-    except MaxBytesExceeded as error:
-        raise FileValidationError(full_path, "download has %s" % error) from error
-
-    staged_path = tmp_path
-    needed_hint = expected_size
-    try:
-        try:
-            if unzip or gunzip or html:
-                with open_staging_file(
-                        directory=out_dir, prefix=".datacache-install-") as tmp:
-                    staged_path = tmp.name
-                if unzip:
-                    with zipfile.ZipFile(tmp_path) as z:
-                        infos = [info for info in z.infolist() if not info.is_dir()]
-                        if not infos:
-                            raise ValueError("Empty zip archive")
-                        # Never extract stored paths: stream one member's contents.
-                        chosen = _choose_zip_member(infos, filename, warn=explicit_output is not False)
-                        if needed_hint is None and chosen.file_size is not None:
-                            needed_hint = chosen.file_size
-                        refuse_if_over(chosen.file_size, max_bytes)
-                        with z.open(chosen) as src, open(staged_path, "wb") as dst:
-                            _copy_with_progress(src, dst, show_progress, chosen.file_size, max_bytes)
-                elif gunzip:
-                    with gzip.GzipFile(tmp_path) as src, open(staged_path, "wb") as dst:
-                        _copy_with_progress(src, dst, show_progress, max_bytes=max_bytes)
-                else:
-                    import pandas as pd
-                    df = pd.read_html(tmp_path, header=0)[0]
-                    df.to_csv(staged_path, sep=',', index=False, encoding='utf-8')
-                if reject_empty and os.path.getsize(staged_path) == 0:
-                    raise FileValidationError(full_path, "installed file is empty; pass allow_empty=True if an empty file is expected")
-            try:
-                if should_show_progress(show_progress):
-                    validate_file(staged_path, expected_sha256, expected_size, show_progress=show_progress)
-                else:
-                    validate_file(staged_path, expected_sha256, expected_size)
-            except FileValidationError as error:
-                raise FileValidationError(full_path, "downloaded file " + error.reason) from error
-            run_validator(validator, staged_path, full_path, "downloaded file")
-            record = None
-            if record_provenance:
-                # Describe the private staged bytes, not whatever is at full_path
-                # after publication, which a concurrent writer may have replaced.
-                # os.replace keeps their size and modification time.
-                try:
-                    record = provenance.describe(
-                        download_url, os.stat(staged_path), expected_sha256,
-                        http_representation=http_representation)
-                except OSError as error:
-                    logger.debug("Could not describe provenance for %s: %s", full_path, error)
-            if needed_hint is None:
-                try:
-                    needed_hint = os.path.getsize(staged_path)
-                except OSError:
-                    pass
-            publish_file(staged_path, full_path, record)
-        except MaxBytesExceeded as error:
-            # Only decompression writes here; the download was limited above.
-            raise FileValidationError(full_path, "decompressed file has %s" % error) from error
-        finally:
-            if staged_path != tmp_path:
-                remove_staging_file(staged_path)
-            remove_staging_file(tmp_path)
-    except OSError as error:
-        if is_enospc(error) and not isinstance(error, InsufficientSpaceError):
-            raise InsufficientSpaceError(
-                full_path,
-                needed_bytes=needed_hint,
-                free_bytes=free_disk_bytes(full_path),
-            ) from error
-        raise
 
 
 def run_validator(validator, path, reported_path, description):
@@ -1033,6 +329,267 @@ def download_transform(download_url, full_path, *, decompress=False, raw=False, 
     if explicit_output and src_suffix in (".htm", ".html") and output_suffix == ".csv":
         return "html-to-csv"
     return "none"
+
+
+@dataclass(frozen=True)
+class _FetchConfig:
+    """Validated, normalized configuration for one ``fetch_file`` call."""
+
+    full_path: str
+    retry_backoff: float
+    retry_max_delay: float
+    expiry: float | None
+    reject_empty: bool
+    explicit_output: bool
+    archive_decompression: bool
+    html_conversion: bool
+    resume: bool
+    resume_if_possible: bool
+
+
+def _validate_fetch_args(
+        download_url,
+        *,
+        filename,
+        decompress,
+        subdir,
+        destination,
+        cache_root,
+        use_wget_if_available,
+        chunk_size,
+        progress_callback,
+        expected_sha256,
+        expected_size,
+        max_bytes,
+        max_retries,
+        retry_backoff,
+        retry_max_delay,
+        show_progress,
+        record_provenance,
+        allow_empty,
+        resume,
+        raw,
+        http_representation,
+        expire_after,
+        return_stale_on_error,
+        validator,
+        offline):
+    """Validate ``fetch_file`` arguments and resolve destination and transform flags."""
+    retry_backoff, retry_max_delay = validate_transfer_settings(
+        chunk_size=chunk_size, progress_callback=progress_callback, show_progress=show_progress,
+        resume=resume, max_retries=max_retries, retry_backoff=retry_backoff,
+        retry_max_delay=retry_max_delay, max_bytes=max_bytes, offline=offline)
+    # "auto" is decided once the download's shape is known, below.
+    resume_if_possible = resume == "auto"
+    if resume_if_possible:
+        resume = False
+    if not isinstance(raw, bool):
+        raise ValueError("raw must be a boolean")
+    if raw and decompress:
+        raise ValueError("raw=True cannot be combined with decompress=True")
+    if http_representation not in ("decoded", "encoded"):
+        raise ValueError('http_representation must be "decoded" or "encoded"')
+    if http_representation == "encoded" and not raw:
+        raise ValueError('http_representation="encoded" requires raw=True')
+    if resume:
+        from .resume import validate_resume
+        validate_resume(download_url, expected_sha256, expected_size)
+    validate_expectations(expected_sha256, expected_size)
+    validate_size_within_limit(expected_size, max_bytes)
+    if max_bytes == 0 and not allow_empty and expected_size != 0:
+        raise ValueError("max_bytes=0 allows only an empty file; pass allow_empty=True")
+    if not isinstance(record_provenance, bool):
+        raise ValueError("record_provenance must be a boolean")
+    if not isinstance(allow_empty, bool):
+        raise ValueError("allow_empty must be a boolean")
+    expiry = _expiry_seconds(expire_after)
+    if not isinstance(return_stale_on_error, bool):
+        raise ValueError("return_stale_on_error must be a boolean")
+    if validator is not None and not callable(validator):
+        raise ValueError("validator must be callable")
+    if validator is not None and resume:
+        raise ValueError("validator cannot be combined with resume=True")
+    reject_empty = not allow_empty and expected_size != 0
+    # Query/fragment text in an inferred cache key is not an output-format request.
+    explicit_output = destination is not None or bool(filename)
+    if use_wget_if_available is not None:
+        warnings.warn(
+            "use_wget_if_available is deprecated and ignored; datacache now always "
+            "uses its streaming Python downloader (handles http(s) and ftp).",
+            DeprecationWarning,
+            stacklevel=3)
+    full_path = expected_path(
+        download_url, filename, decompress, subdir,
+        destination=destination, cache_root=cache_root)
+    transform = download_transform(download_url, full_path, decompress=decompress,
+                                   raw=raw, explicit_output=explicit_output)
+    archive_decompression = transform in ("gunzip", "unzip")
+    html_conversion = transform == "html-to-csv"
+    if html_conversion and max_bytes is not None:
+        raise ValueError("max_bytes can't bound HTML-to-CSV conversion; use raw=True for the HTML itself")
+    transformed = bool(decompress or transform != "none")
+    if resume and transformed:
+        raise ValueError("resume=True supports raw downloads only; use raw=True or retain the archive suffix")
+    if resume_if_possible:
+        from .resume import can_resume
+        resume = can_resume(download_url, expected_sha256, expected_size) and not transformed and validator is None
+    return _FetchConfig(
+        full_path=full_path,
+        retry_backoff=retry_backoff,
+        retry_max_delay=retry_max_delay,
+        expiry=expiry,
+        reject_empty=reject_empty,
+        explicit_output=explicit_output,
+        archive_decompression=archive_decompression,
+        html_conversion=html_conversion,
+        resume=resume,
+        resume_if_possible=resume_if_possible,
+    )
+
+
+def _check_existing_cache(
+        full_path,
+        download_url,
+        *,
+        force,
+        expiry,
+        expected_sha256,
+        expected_size,
+        reject_empty,
+        validator,
+        http_representation):
+    """Inspect any existing cached file and return ``(hit, cached, refresh)``."""
+    # Whether the cached file is known valid, for a failed refresh to fall
+    # back to (return_stale_on_error); with force=True it is checked only on failure.
+    if force:
+        return False, False, True
+    try:
+        check_cached_file(full_path, expected_sha256, expected_size, reject_empty, validator,
+                          http_representation)
+    except FileNotFoundError:
+        return False, False, False
+    except FileValidationError as error:
+        # force=True replaces a mismatched file, but never a directory or
+        # other non-regular path, so only suggest it when it can help.
+        try:
+            replaceable = stat.S_ISREG(os.stat(full_path).st_mode)
+        except OSError:
+            replaceable = False
+        if not replaceable:
+            raise
+        if expiry is None:
+            raise FileValidationError(
+                full_path, error.reason + "; use force=True to explicitly replace it") from error
+        # An expiring cache replaces content that no longer validates.
+        logger.info("Cached file %s is invalid (%s); fetching it again", full_path, error.reason)
+        return False, False, True
+    if expiry is None or (expiry > 0 and _age_seconds(full_path) < expiry):
+        logger.info("Cached file %s from URL %s", full_path, download_url)
+        return True, True, False
+    logger.info("Cached file %s has expired; fetching it again", full_path)
+    return False, True, True
+
+
+def _execute_fetch(
+        config,
+        download_url,
+        *,
+        cached,
+        refresh,
+        timeout,
+        chunk_size,
+        progress_callback,
+        expected_sha256,
+        expected_size,
+        max_bytes,
+        max_retries,
+        show_progress,
+        record_provenance,
+        allow_empty,
+        http_representation,
+        return_stale_on_error,
+        validator,
+        offline):
+    """Run the network/file transfer with resume fallback and stale-on-error handling."""
+    full_path = config.full_path
+    # A progress callback's exception cancels the fetch; never fall back.
+    callback_errors = []
+    if progress_callback is not None:
+        caller_callback = progress_callback
+
+        def progress_callback(done, total):
+            try:
+                caller_callback(done, total)
+            except BaseException as error:
+                callback_errors.append(error)
+                raise
+
+    def download_in_full():
+        _download_and_decompress_if_necessary(
+            full_path=full_path,
+            download_url=download_url,
+            timeout=timeout,
+            chunk_size=chunk_size,
+            progress_callback=progress_callback,
+            decompress=config.archive_decompression,
+            convert_html=config.html_conversion,
+            explicit_output=config.explicit_output,
+            expected_sha256=expected_sha256,
+            expected_size=expected_size,
+            max_retries=max_retries,
+            retry_backoff=config.retry_backoff,
+            retry_max_delay=config.retry_max_delay,
+            show_progress=show_progress,
+            record_provenance=record_provenance,
+            allow_empty=allow_empty,
+            validator=validator,
+            max_bytes=max_bytes,
+            http_representation=http_representation,
+            offline=offline)
+
+    try:
+        require_online(download_url, offline=offline)
+        with translate_enospc(full_path, needed_bytes=expected_size):
+            os.makedirs(os.path.dirname(full_path) or ".", exist_ok=True)
+        logger.info("Fetching %s from URL %s", full_path, download_url)
+        if config.resume:
+            from .resume import CannotResume, discard_partial, download_resumable
+            try:
+                download_resumable(
+                    download_url, full_path, expected_sha256=expected_sha256,
+                    expected_size=expected_size, timeout=timeout, chunk_size=chunk_size,
+                    progress_callback=progress_callback, show_progress=show_progress,
+                    max_retries=max_retries, retry_backoff=config.retry_backoff,
+                    retry_max_delay=config.retry_max_delay, record_provenance=record_provenance,
+                    force=refresh, http_representation=http_representation,
+                    offline=offline)
+            except CannotResume as error:
+                if not config.resume_if_possible:
+                    raise
+                logger.info("Cannot resume %s (%s); downloading it in full", full_path, error.reason)
+                try:
+                    discard_partial(full_path)
+                except (OSError, FileValidationError) as discard_error:
+                    logger.debug("Could not discard resume state for %s: %s", full_path, discard_error)
+                download_in_full()
+        else:
+            download_in_full()
+    except Exception as error:
+        if not return_stale_on_error or any(error is cancel for cancel in callback_errors):
+            raise
+        if not cached:
+            try:
+                # A failed download leaves the destination untouched.
+                check_cached_file(full_path, expected_sha256, expected_size, config.reject_empty, validator,
+                                  http_representation)
+                cached = True
+            except (OSError, ValueError):
+                pass
+        if not cached:
+            raise  # The refresh's own error, with its cause.
+        logger.warning("Could not refresh %s (%s); using the cached copy",
+                       full_path, error_description(error))
+    return full_path
 
 
 def fetch_file(
@@ -1295,173 +852,66 @@ def fetch_file(
     non-directory member. HTML-to-CSV conversion is enabled by an explicit
     ``.csv`` output for an HTML source and requires ``datacache[html]``.
     """
-    retry_backoff, retry_max_delay = validate_transfer_settings(
-        chunk_size=chunk_size, progress_callback=progress_callback, show_progress=show_progress,
-        resume=resume, max_retries=max_retries, retry_backoff=retry_backoff,
-        retry_max_delay=retry_max_delay, max_bytes=max_bytes, offline=offline)
-    # "auto" is decided once the download's shape is known, below.
-    resume_if_possible = resume == "auto"
-    if resume_if_possible:
-        resume = False
-    if not isinstance(raw, bool):
-        raise ValueError("raw must be a boolean")
-    if raw and decompress:
-        raise ValueError("raw=True cannot be combined with decompress=True")
-    if http_representation not in ("decoded", "encoded"):
-        raise ValueError('http_representation must be "decoded" or "encoded"')
-    if http_representation == "encoded" and not raw:
-        raise ValueError('http_representation="encoded" requires raw=True')
-    if resume:
-        from .resume import validate_resume
-        validate_resume(download_url, expected_sha256, expected_size)
-    validate_expectations(expected_sha256, expected_size)
-    validate_size_within_limit(expected_size, max_bytes)
-    if max_bytes == 0 and not allow_empty and expected_size != 0:
-        raise ValueError("max_bytes=0 allows only an empty file; pass allow_empty=True")
-    if not isinstance(record_provenance, bool):
-        raise ValueError("record_provenance must be a boolean")
-    if not isinstance(allow_empty, bool):
-        raise ValueError("allow_empty must be a boolean")
-    expiry = _expiry_seconds(expire_after)
-    if not isinstance(return_stale_on_error, bool):
-        raise ValueError("return_stale_on_error must be a boolean")
-    if validator is not None and not callable(validator):
-        raise ValueError("validator must be callable")
-    if validator is not None and resume:
-        raise ValueError("validator cannot be combined with resume=True")
-    reject_empty = not allow_empty and expected_size != 0
-    # Query/fragment text in an inferred cache key is not an output-format request.
-    explicit_output = destination is not None or bool(filename)
-    if use_wget_if_available is not None:
-        warnings.warn(
-            "use_wget_if_available is deprecated and ignored; datacache now always "
-            "uses its streaming Python downloader (handles http(s) and ftp).",
-            DeprecationWarning,
-            stacklevel=2)
-    full_path = expected_path(
-        download_url, filename, decompress, subdir,
-        destination=destination, cache_root=cache_root)
-    transform = download_transform(download_url, full_path, decompress=decompress,
-                                    raw=raw, explicit_output=explicit_output)
-    archive_decompression = transform in ("gunzip", "unzip")
-    html_conversion = transform == "html-to-csv"
-    if html_conversion and max_bytes is not None:
-        raise ValueError("max_bytes can't bound HTML-to-CSV conversion; use raw=True for the HTML itself")
-    transformed = bool(decompress or transform != "none")
-    if resume and transformed:
-        raise ValueError("resume=True supports raw downloads only; use raw=True or retain the archive suffix")
-    if resume_if_possible:
-        from .resume import can_resume
-        resume = can_resume(download_url, expected_sha256, expected_size) and not transformed and validator is None
-    # Whether the cached file is known valid, for a failed refresh to fall
-    # back to (return_stale_on_error); with force=True it is checked only on failure.
-    cached = False
-    refresh = force
-    if not force:
-        try:
-            check_cached_file(full_path, expected_sha256, expected_size, reject_empty, validator,
-                               http_representation)
-        except FileNotFoundError:
-            pass
-        except FileValidationError as error:
-            # force=True replaces a mismatched file, but never a directory or
-            # other non-regular path, so only suggest it when it can help.
-            try:
-                replaceable = stat.S_ISREG(os.stat(full_path).st_mode)
-            except OSError:
-                replaceable = False
-            if not replaceable:
-                raise
-            if expiry is None:
-                raise FileValidationError(
-                    full_path, error.reason + "; use force=True to explicitly replace it") from error
-            # An expiring cache replaces content that no longer validates.
-            logger.info("Cached file %s is invalid (%s); fetching it again", full_path, error.reason)
-            refresh = True
-        else:
-            if expiry is None or (expiry > 0 and _age_seconds(full_path) < expiry):
-                logger.info("Cached file %s from URL %s", full_path, download_url)
-                return full_path
-            cached = True
-            refresh = True
-            logger.info("Cached file %s has expired; fetching it again", full_path)
-    # A progress callback's exception cancels the fetch; never fall back.
-    callback_errors = []
-    if progress_callback is not None:
-        caller_callback = progress_callback
-
-        def progress_callback(done, total):
-            try:
-                caller_callback(done, total)
-            except BaseException as error:
-                callback_errors.append(error)
-                raise
-    try:
-        require_online(download_url, offline=offline)
-        with translate_enospc(full_path, needed_bytes=expected_size):
-            os.makedirs(os.path.dirname(full_path) or ".", exist_ok=True)
-        logger.info("Fetching %s from URL %s", full_path, download_url)
-        def download_in_full():
-            _download_and_decompress_if_necessary(
-                full_path=full_path,
-                download_url=download_url,
-                timeout=timeout,
-                chunk_size=chunk_size,
-                progress_callback=progress_callback,
-                decompress=archive_decompression,
-                convert_html=html_conversion,
-                explicit_output=explicit_output,
-                expected_sha256=expected_sha256,
-                expected_size=expected_size,
-                max_retries=max_retries,
-                retry_backoff=retry_backoff,
-                retry_max_delay=retry_max_delay,
-                show_progress=show_progress,
-                record_provenance=record_provenance,
-                allow_empty=allow_empty,
-                validator=validator,
-                max_bytes=max_bytes,
-                http_representation=http_representation,
-                offline=offline)
-
-        if resume:
-            from .resume import CannotResume, discard_partial, download_resumable
-            try:
-                download_resumable(
-                    download_url, full_path, expected_sha256=expected_sha256,
-                    expected_size=expected_size, timeout=timeout, chunk_size=chunk_size,
-                    progress_callback=progress_callback, show_progress=show_progress,
-                    max_retries=max_retries, retry_backoff=retry_backoff,
-                    retry_max_delay=retry_max_delay, record_provenance=record_provenance,
-                    force=refresh, http_representation=http_representation,
-                    offline=offline)
-            except CannotResume as error:
-                if not resume_if_possible:
-                    raise
-                logger.info("Cannot resume %s (%s); downloading it in full", full_path, error.reason)
-                try:
-                    discard_partial(full_path)
-                except (OSError, FileValidationError) as discard_error:
-                    logger.debug("Could not discard resume state for %s: %s", full_path, discard_error)
-                download_in_full()
-        else:
-            download_in_full()
-    except Exception as error:
-        if not return_stale_on_error or any(error is cancel for cancel in callback_errors):
-            raise
-        if not cached:
-            try:
-                # A failed download leaves the destination untouched.
-                check_cached_file(full_path, expected_sha256, expected_size, reject_empty, validator,
-                                   http_representation)
-                cached = True
-            except (OSError, ValueError):
-                pass
-        if not cached:
-            raise  # The refresh's own error, with its cause.
-        logger.warning("Could not refresh %s (%s); using the cached copy",
-                       full_path, error_description(error))
-    return full_path
+    config = _validate_fetch_args(
+        download_url,
+        filename=filename,
+        decompress=decompress,
+        subdir=subdir,
+        destination=destination,
+        cache_root=cache_root,
+        use_wget_if_available=use_wget_if_available,
+        chunk_size=chunk_size,
+        progress_callback=progress_callback,
+        expected_sha256=expected_sha256,
+        expected_size=expected_size,
+        max_bytes=max_bytes,
+        max_retries=max_retries,
+        retry_backoff=retry_backoff,
+        retry_max_delay=retry_max_delay,
+        show_progress=show_progress,
+        record_provenance=record_provenance,
+        allow_empty=allow_empty,
+        resume=resume,
+        raw=raw,
+        http_representation=http_representation,
+        expire_after=expire_after,
+        return_stale_on_error=return_stale_on_error,
+        validator=validator,
+        offline=offline,
+    )
+    hit, cached, refresh = _check_existing_cache(
+        config.full_path,
+        download_url,
+        force=force,
+        expiry=config.expiry,
+        expected_sha256=expected_sha256,
+        expected_size=expected_size,
+        reject_empty=config.reject_empty,
+        validator=validator,
+        http_representation=http_representation,
+    )
+    if hit:
+        return config.full_path
+    return _execute_fetch(
+        config,
+        download_url,
+        cached=cached,
+        refresh=refresh,
+        timeout=timeout,
+        chunk_size=chunk_size,
+        progress_callback=progress_callback,
+        expected_sha256=expected_sha256,
+        expected_size=expected_size,
+        max_bytes=max_bytes,
+        max_retries=max_retries,
+        show_progress=show_progress,
+        record_provenance=record_provenance,
+        allow_empty=allow_empty,
+        http_representation=http_representation,
+        return_stale_on_error=return_stale_on_error,
+        validator=validator,
+        offline=offline,
+    )
 
 
 def fetch_and_transform(

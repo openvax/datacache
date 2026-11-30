@@ -10,6 +10,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+"""Helpers for versioned SQLite database creation, connection, and publication."""
+
 import errno
 import logging
 import os

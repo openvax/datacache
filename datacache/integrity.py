@@ -10,6 +10,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+"""File size and SHA-256 digest validation for cached and staged files."""
+
 import hashlib
 import os
 import re

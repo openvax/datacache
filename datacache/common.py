@@ -10,6 +10,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+"""Cache directory resolution, path normalization, and common formatting helpers."""
+
 from dataclasses import dataclass
 import hashlib
 import os
@@ -439,6 +441,19 @@ def _path_text(value, what):
 _INCIDENTAL_FILES = (".DS_Store", "Thumbs.db", "desktop.ini")
 
 
+def _is_data_entry(entry):
+    """Classify a directory entry as ``'dir'``, ``'data'``, or ``None``."""
+    try:
+        if entry.is_dir(follow_symlinks=False):
+            return "dir"
+        if (entry.is_file() and entry.name not in _INCIDENTAL_FILES
+                and not entry.name.startswith(".datacache-")):
+            return "data"
+    except OSError:
+        return None  # An unreadable entry says nothing either way.
+    return None
+
+
 def _holds_data(directory):
     """Whether directory has a file anywhere inside, besides incidental ones."""
     pending = [directory]
@@ -446,14 +461,11 @@ def _holds_data(directory):
         try:
             with os.scandir(pending.pop()) as entries:
                 for entry in entries:
-                    try:
-                        if entry.is_dir(follow_symlinks=False):
-                            pending.append(entry.path)
-                        elif (entry.is_file() and entry.name not in _INCIDENTAL_FILES
-                              and not entry.name.startswith(".datacache-")):
-                            return True
-                    except OSError:
-                        continue  # An unreadable entry says nothing either way.
+                    kind = _is_data_entry(entry)
+                    if kind == "dir":
+                        pending.append(entry.path)
+                    elif kind == "data":
+                        return True
         except OSError:
             continue
     return False

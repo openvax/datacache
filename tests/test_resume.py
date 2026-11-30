@@ -500,10 +500,13 @@ def test_raw_resume_at_arbitrary_output_name(server, tmp_path, api, suffix, expe
                    expected_size=len(PAYLOAD), chunk_size=8, retry_backoff=0,
                    record_provenance=True)
     if api == 'fetch_file':
-        call = lambda: fetch_file(url, destination=tmp_path / 'data.csv', **options)
+        def call():
+            return fetch_file(url, destination=tmp_path / 'data.csv', **options)
     else:
         cache = Cache(cache_root=tmp_path)
-        call = lambda: cache.fetch(url, filename='data.csv', **options)
+
+        def call():
+            return cache.fetch(url, filename='data.csv', **options)
     path = Path(call())
     assert path.name == 'data.csv'
     assert path.read_bytes() == PAYLOAD
