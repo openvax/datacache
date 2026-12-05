@@ -92,9 +92,12 @@ class _HTTPFile(io.RawIOBase):
         if not size:
             return
         end = start + size - 1
-        headers = {"Range": "bytes=%d-%d" % (start, end), "Accept-Encoding": "identity"}
-        if self.validator:
-            headers["If-Range"] = self.validator["value"]
+        headers: dict[str, str] = {
+            "Range": "bytes=%d-%d" % (start, end),
+            "Accept-Encoding": "identity",
+        }
+        if self.validator and self.validator.get("value") is not None:
+            headers["If-Range"] = str(self.validator["value"])
         with self.session.get(
             self.url, headers=headers, stream=True, timeout=self.timeout
         ) as response:
