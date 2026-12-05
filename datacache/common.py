@@ -629,6 +629,7 @@ def build_local_filename(download_url=None, filename=None, decompress=False):
     inferred = not filename
     # if no filename provided, use the original filename on the server
     if not filename:
+        assert download_url is not None
         digest = name_digest(download_url)
         filename_url = download_url
         if decompress:

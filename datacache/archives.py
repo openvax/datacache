@@ -20,6 +20,7 @@ import os
 from pathlib import Path
 import shutil
 import tarfile
+from typing import Any
 from uuid import uuid4
 
 from ._filesystem import open_regular, read_json, write_json
@@ -275,7 +276,7 @@ def _check_bundle(store, directory, definition, verify_files=True, portable_name
     ) = _manifest(receipt, portable_names=portable_names)
     if definition is not None:
         _matches_definition(archive, sources, extras, definition)
-    metadata = {
+    metadata: dict[str, Any] = {
         "source_urls": tuple(source["url"] for source in sources),
         "fetched_at": fetched_at,
         "archive_size": archive["size"],

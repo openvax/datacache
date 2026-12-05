@@ -283,7 +283,9 @@ def _prepare_resume_state(partial, metadata_path, identity, expected_sha256,
         partial.unlink(missing_ok=True)
     validator = metadata.get('validator')
     is_valid_validator = valid_validator(validator)
-    strong_validator = (is_valid_validator and validator['header'] == 'ETag')
+    strong_validator = (
+        is_valid_validator and validator is not None and validator['header'] == 'ETag'
+    )
     if ((validator is not None and not is_valid_validator)
             or (expected_sha256 is None and not strong_validator)):
         metadata['validator'] = None
