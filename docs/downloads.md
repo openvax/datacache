@@ -201,8 +201,8 @@ path = fetch_file(
 `max_retries` counts additional attempts; set it to `0` to disable retries.
 `retry_backoff` is the first delay in seconds and doubles after each retry,
 capped by `retry_max_delay`. Defaults therefore wait one second and then two
-seconds. `Retry-After` supports both integer seconds and HTTP dates. When its
-wait fits within `retry_max_delay`, the larger of that wait and the backoff is
+seconds. `Retry-After` accepts HTTP dates and seconds, including fractional
+seconds from sources that use them. When the requested wait fits within `retry_max_delay`, the larger of that wait and the backoff is
 used. If the server requests a longer wait, the original error is raised
 immediately instead of retrying sooner than requested. Malformed header values
 are ignored. Both delay settings must be finite non-negative real numbers;
@@ -285,8 +285,9 @@ TLS trust and retry policy as `fetch_file`, without writing to disk. It suits
 small resources such as directory listings, and caches that are read-only.
 
 For an HTTP metadata endpoint, pass `headers={"User-Agent": "my-client/1.0"}`
-to identify the requesting application. The headers apply on every attempt and on same-origin redirects. A redirect
-to another origin drops all caller-supplied headers.
+to identify the requesting application. The headers apply on every attempt
+and on same-origin redirects. A redirect to another origin drops all
+caller-supplied headers.
 Use `retry_statuses` to supply the HTTP error codes a source treats as
 transient. The retry count and maximum wait still apply.
 
