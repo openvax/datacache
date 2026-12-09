@@ -95,3 +95,16 @@ def test_create_db_with_reserved_and_spaced_identifiers():
         cursor = db.connection.execute(
             'SELECT "order" FROM "weird table" WHERE "group by" = ?', ("b",))
         eq_(cursor.fetchone()[0], 2)
+
+
+def test_index_iterator_survives_validation_and_table_reuse():
+    table = datacache.database_table.DatabaseTable(
+        "reads", [("id", "INT")], lambda: [(1,)], indices=iter([("id",)]))
+    for _ in range(2):
+        db = datacache.database.Database(":memory:")
+        try:
+            db.create([table], version=1)
+            columns = db.connection.execute("PRAGMA index_info(reads_index_id)").fetchall()
+            assert [col[2] for col in columns] == ["id"]
+        finally:
+            db.close()

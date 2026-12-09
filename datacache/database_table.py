@@ -59,7 +59,7 @@ class DatabaseTable:
         self.name = name
         self.column_types = column_types
         self.make_rows = make_rows
-        self.indices = [] if indices is None else indices
+        self.indices = [] if indices is None else list(indices)
         self.nullable = set() if nullable is None else nullable
         self.primary_key = primary_key
         self.row_count = row_count
