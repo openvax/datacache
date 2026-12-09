@@ -12,7 +12,7 @@
 
 """Streaming HTTP/FTP/file transfer primitives, byte limits, and retry handling."""
 
-from contextlib import closing
+from contextlib import closing, ExitStack
 import io
 import logging
 import os
@@ -197,8 +197,13 @@ def stream_to_file(
             # Avoid negotiated compression, but preserve any encoding the source
             # supplies anyway (for example a deposited gzip file named .rds).
             request_headers["Accept-Encoding"] = "identity"
-        with closing(requests.get(download_url, headers=request_headers,
-                                  timeout=timeout, stream=True)) as response:
+        with ExitStack() as stack:
+            get = requests.get
+            if headers:
+                from ._header_session import HeaderSession
+                get = stack.enter_context(HeaderSession(headers)).get
+            response = stack.enter_context(closing(get(
+                download_url, headers=request_headers, timeout=timeout, stream=True)))
             response.raise_for_status()
             # Requests decodes content encoding before yielding chunks; a wire
             # length is not a valid total for the bytes we write in that case.
@@ -392,8 +397,8 @@ def fetch_bytes(
 
     headers : mapping of str to str, optional
         HTTP(S) request headers, including a caller-specific User-Agent. Names
-        override defaults case-insensitively. Requests follows redirects, so
-        use custom headers only with trusted redirect destinations.
+        override defaults case-insensitively. Caller-supplied headers are
+        removed when a redirect changes scheme, host, or effective port.
 
     timeout, max_retries, retry_backoff, retry_max_delay : optional
         As for fetch_file: a per-attempt timeout (None waits indefinitely),

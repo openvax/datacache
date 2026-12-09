@@ -2,6 +2,7 @@
 
 from datetime import timezone
 import math
+import re
 from numbers import Real
 import time
 
@@ -93,6 +94,9 @@ def retry_delay(error, backoff, max_delay):
                 if len(digits) > len(str(int(max_delay))):
                     return None
                 retry_after = int(digits)
+            elif re.fullmatch(r"(?:[0-9]+\.[0-9]*|\.[0-9]+)", header):
+                # Some sources also express the minimum wait in fractional seconds.
+                retry_after = float(header)
             else:
                 from email.utils import parsedate_to_datetime
                 date = parsedate_to_datetime(header)

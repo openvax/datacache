@@ -285,7 +285,8 @@ TLS trust and retry policy as `fetch_file`, without writing to disk. It suits
 small resources such as directory listings, and caches that are read-only.
 
 For an HTTP metadata endpoint, pass `headers={"User-Agent": "my-client/1.0"}`
-to identify the requesting application. The headers apply on every attempt.
+to identify the requesting application. The headers apply on every attempt and on same-origin redirects. A redirect
+to another origin drops all caller-supplied headers.
 Use `retry_statuses` to supply the HTTP error codes a source treats as
 transient. The retry count and maximum wait still apply.
 

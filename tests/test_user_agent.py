@@ -98,3 +98,24 @@ def test_headers_require_http(tmp_path):
 def test_invalid_retry_statuses(codes):
     with pytest.raises(ValueError, match="retry_statuses"):
         fetch_bytes("https://example.invalid", retry_statuses=codes)
+
+
+@pytest.mark.parametrize("location, keep", [
+    ("https://source.example:443/next", True),
+    ("http://source.example/next", False),
+    ("https://other.example/next", False),
+    ("https://source.example:8443/next", False),
+])
+def test_redirect_header_scope(location, keep):
+    from requests import Request, Response
+    from datacache._header_session import HeaderSession
+
+    supplied = {"X-Client-Label": "original", "User-Agent": "custom-agent"}
+    with HeaderSession(supplied) as session:
+        session.trust_env = False
+        previous = Response()
+        previous.request = Request("GET", "https://source.example/start", headers=supplied).prepare()
+        redirected = Request("GET", location, headers=supplied).prepare()
+        session.rebuild_auth(redirected, previous)
+        assert ("X-Client-Label" in redirected.headers) == keep
+        assert (redirected.headers["User-Agent"] == "custom-agent") == keep
