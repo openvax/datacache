@@ -282,6 +282,7 @@ class Database:
         with self.connection:
             if not self.connection.in_transaction:
                 self.connection.execute("BEGIN")
+            pending_indices = []
             for table in tables:
                 self._create_table(
                     table_name=table.name,
@@ -289,7 +290,10 @@ class Database:
                     primary=table.primary_key,
                     nullable=table.nullable)
                 self._fill_table(table.name, table.iter_rows(), show_progress=show_progress, total=table.row_count)
-                self._create_indices(table.name, table.indices)
+                pending_indices.append((table.name, table.indices))
+            # Generated index names share a namespace with every table.
+            for table_name, indices in pending_indices:
+                self._create_indices(table_name, indices)
             self._finalize_database(version)
 
     def _create_index(self, table_name, index_columns):

@@ -126,3 +126,12 @@ def test_legacy_cache_hit_does_not_add_missing_index(tmp_path):
     with closing(db_from_dataframe(path, "records", frame, indices=[("a_b", "c"), ("a", "b_c")])) as connection:
         assert list(index_columns(connection, "records").values()) == [("a_b", "c")]
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("names", [("reads", "reads_index_id"), ("reads_index_id", "reads")])
+def test_generated_index_respects_all_requested_table_names(tmp_path, names):
+    frames = {name: pd.DataFrame({"id": [1]}) for name in names}
+    with closing(db_from_dataframes_with_absolute_path(
+            tmp_path / "data.db", frames, table_names_to_indices={"reads": [("id",)]})) as db:
+        assert db.execute("SELECT id FROM reads_index_id").fetchall() == [(1,)]
+        assert index_columns(db, "reads") == {"reads_index_id_2": ("id",)}
