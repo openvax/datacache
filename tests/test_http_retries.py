@@ -146,7 +146,7 @@ def test_partial_stream_restarts_in_fresh_private_staging(http_server, tmp_path,
 
 @pytest.mark.parametrize("header,expected", [
     ("4", 4), ("0", 1), ("future-date", 4), ("past-date", 1),
-    ("invalid", 1), ("-1", 1), ("1.5", 1), ("NaN", 1),
+    ("invalid", 1), ("-1", 1), ("1.5", 1.5), ("NaN", 1),
 ])
 def test_retry_after_seconds_dates_and_invalid_values(http_server, tmp_path, monkeypatch, waits, header, expected):
     now = 1700000000
@@ -160,7 +160,7 @@ def test_retry_after_seconds_dates_and_invalid_values(http_server, tmp_path, mon
     assert len(server.requests) == 2
 
 
-@pytest.mark.parametrize("header", ["31", pytest.param("9" * 5000, id="huge-retry-after")])
+@pytest.mark.parametrize("header", ["31", "30.5", pytest.param("9" * 5000, id="huge-retry-after")])
 def test_excessive_retry_after_stops_without_retrying_early(http_server, tmp_path, waits, header, caplog):
     server = http_server({"status": 503, "headers": {"Retry-After": header}}, {})
     with pytest.raises(requests.HTTPError) as caught:
