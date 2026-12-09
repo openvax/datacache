@@ -504,3 +504,22 @@ def test_cache_version_must_be_recorded_exactly_once(tmp_path, stored):
     else:
         with pytest.raises(ValueError, match="version"):
             connect_if_correct_version(path, 1)
+
+
+def test_empty_metadata_has_no_version(tmp_path):
+    with closing(Database(tmp_path / "empty.db")) as db:
+        assert not db.has_version()
+        db.connection.execute("CREATE TABLE _datacache_metadata(version INT)")
+        assert not db.has_version()
+        assert db.version() is None
+
+
+@pytest.mark.parametrize("version", [2**63, -(2**63) - 1])
+def test_out_of_range_version_rolls_back_cache_replacement(tmp_path, version):
+    path = tmp_path / "records.db"
+    with closing(db_from_dataframe(path, "records", pd.DataFrame({"id": [1]}), version=0)):
+        pass
+    with pytest.raises(OverflowError):
+        db_from_dataframe(path, "records", pd.DataFrame({"id": [2]}), version=version)
+    with closing(connect_if_correct_version(path, 0)) as connection:
+        assert connection.execute("SELECT id FROM records").fetchall() == [(1,)]

@@ -160,16 +160,16 @@ class Database:
         return tables_exist(self.connection, table_names)
 
     def has_version(self):
-        """Does this database have version information?
-
-        The absence of version information indicates that this database was
-        either not created by datacache or is incomplete.
-        """
-        return self.has_table(METADATA_TABLE_NAME)
+        """Is an integer version recorded in the metadata table?"""
+        return self.version() is not None
 
     def version(self):
-        """What's the version of this database? Found in metadata attached
-        by datacache when creating this database."""
+        """Return the recorded integer version, or None when metadata is absent.
+
+        Raise ValueError for malformed or ambiguous version records.
+        """
+        if not self.has_table(METADATA_TABLE_NAME):
+            return None
         query = "SELECT %s FROM %s" % (
             quote_identifier("version"),
             quote_identifier(METADATA_TABLE_NAME))
@@ -198,10 +198,10 @@ class Database:
                 quote_identifier(METADATA_TABLE_NAME),
                 quote_identifier("version"))
         self.execute_sql(create_metadata_sql)
-        insert_version_sql = \
-            "INSERT INTO %s VALUES (%s)" % (
-                quote_identifier(METADATA_TABLE_NAME), version)
-        self.execute_sql(insert_version_sql)
+        # Bind the value so SQLite cannot round an oversized integer to REAL.
+        self.connection.execute(
+            "INSERT INTO %s VALUES (?)" % quote_identifier(METADATA_TABLE_NAME),
+            (version,))
 
     def _create_table(self, table_name, column_types, primary=None, nullable=()):
         """Creates a sqlite3 table from the given metadata.

@@ -71,7 +71,7 @@ def connect_if_correct_version(db_path, version, *, read_only=False):
         return None
     db = Database(db_path, must_exist=True, read_only=read_only)
     try:
-        if db.has_version() and db.version() == version:
+        if db.version() == version:
             return db.connection
     except BaseException:
         db.connection.close()
@@ -258,7 +258,7 @@ def _create_cached_db(
 
     def reusable():
         return (not overwrite and db.has_tables(table_names) and
-                db.has_version() and db.version() == version)
+                db.version() == version)
 
     preparing = True
     try:
