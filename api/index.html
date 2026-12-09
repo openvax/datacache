@@ -5783,7 +5783,7 @@ non-directory member. HTML-to-CSV conversion is enabled by an explicit
 
 
 <a href="#datacache.fetch_bytes" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">fetch_bytes</span><span class="p">(</span><span class="n">download_url</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_retries</span><span class="o">=</span><span class="n">DEFAULT_MAX_RETRIES</span><span class="p">,</span> <span class="n">retry_backoff</span><span class="o">=</span><span class="n">DEFAULT_RETRY_BACKOFF</span><span class="p">,</span> <span class="n">retry_max_delay</span><span class="o">=</span><span class="n">DEFAULT_RETRY_MAX_DELAY</span><span class="p">,</span> <span class="n">allow_empty</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">max_bytes</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">offline</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">fetch_bytes</span><span class="p">(</span><span class="n">download_url</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_retries</span><span class="o">=</span><span class="n">DEFAULT_MAX_RETRIES</span><span class="p">,</span> <span class="n">retry_backoff</span><span class="o">=</span><span class="n">DEFAULT_RETRY_BACKOFF</span><span class="p">,</span> <span class="n">retry_max_delay</span><span class="o">=</span><span class="n">DEFAULT_RETRY_MAX_DELAY</span><span class="p">,</span> <span class="n">allow_empty</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">max_bytes</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">offline</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">headers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">retry_statuses</span><span class="o">=</span><span class="n">RETRYABLE_HTTP_STATUSES</span><span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents first">
@@ -5823,6 +5823,24 @@ whole body is held in memory. It also works where a cache is read-only.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
+                <code>headers</code>
+            </td>
+            <td>
+                  <code>mapping of str to str</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>HTTP(S) request headers, including a caller-specific User-Agent. Names
+override defaults case-insensitively. Caller-supplied headers are
+removed when a redirect changes scheme, host, or effective port.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
                 <code>timeout</code>
             </td>
             <td>
@@ -5831,7 +5849,7 @@ whole body is held in memory. It also works where a cache is read-only.</p>
             <td>
               <div class="doc-md-description">
                 <p>As for fetch_file: a per-attempt timeout (None waits indefinitely),
-and retries of connection errors, 408/429/5xx responses and empty
+and retries of connection errors, selected HTTP error responses and empty
 bodies with capped backoff that honors Retry-After. Only HTTP(S)
 transfers are retried.</p>
               </div>
@@ -5850,7 +5868,7 @@ transfers are retried.</p>
             <td>
               <div class="doc-md-description">
                 <p>As for fetch_file: a per-attempt timeout (None waits indefinitely),
-and retries of connection errors, 408/429/5xx responses and empty
+and retries of connection errors, selected HTTP error responses and empty
 bodies with capped backoff that honors Retry-After. Only HTTP(S)
 transfers are retried.</p>
               </div>
@@ -5869,7 +5887,7 @@ transfers are retried.</p>
             <td>
               <div class="doc-md-description">
                 <p>As for fetch_file: a per-attempt timeout (None waits indefinitely),
-and retries of connection errors, 408/429/5xx responses and empty
+and retries of connection errors, selected HTTP error responses and empty
 bodies with capped backoff that honors Retry-After. Only HTTP(S)
 transfers are retried.</p>
               </div>
@@ -5888,13 +5906,30 @@ transfers are retried.</p>
             <td>
               <div class="doc-md-description">
                 <p>As for fetch_file: a per-attempt timeout (None waits indefinitely),
-and retries of connection errors, 408/429/5xx responses and empty
+and retries of connection errors, selected HTTP error responses and empty
 bodies with capped backoff that honors Retry-After. Only HTTP(S)
 transfers are retried.</p>
               </div>
             </td>
             <td>
                   <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>retry_statuses</code>
+            </td>
+            <td>
+                  <code>iterable of int</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>HTTP error status codes to retry. Defaults to 408, 429, 500, 502,
+503, and 504. Connection errors and timeouts retain their usual policy.</p>
+              </div>
+            </td>
+            <td>
+                  <code><span title="datacache.retries.RETRYABLE_HTTP_STATUSES">RETRYABLE_HTTP_STATUSES</span></code>
             </td>
           </tr>
           <tr class="doc-section-item">
@@ -17018,7 +17053,7 @@ warning; plain string otherwise.</p>
   </span>
 
 <a href="#datacache.__version__" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="n">__version__</span> <span class="o">=</span> <span class="s1">'1.40.3'</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">__version__</span> <span class="o">=</span> <span class="s1">'1.41.0'</span>
 </code></pre></div>
 
     <div class="doc doc-contents first">
