@@ -27,7 +27,7 @@ from .offline import offline_source, require_online
 from .progress import Progress
 from .retries import (
     DEFAULT_MAX_RETRIES, DEFAULT_RETRY_BACKOFF, DEFAULT_RETRY_MAX_DELAY,
-    error_description, is_retryable_http_error, retry_delay, validate_retry_options,
+    RETRYABLE_HTTP_STATUSES, error_description, is_retryable_http_error, retry_delay, validate_retry_options,
 )
 from .space import InsufficientSpaceError, free_disk_bytes, is_enospc
 
@@ -138,7 +138,8 @@ def stream_to_file(
         progress_callback=None,
         max_bytes=None,
         http_representation="decoded",
-        offline=None):
+        offline=None,
+        headers=None):
     """
     Stream the contents of `download_url` into an already-open binary file
     handle, one chunk at a time, so the entire payload never has to be held in
@@ -188,12 +189,15 @@ def stream_to_file(
 
     if urllib.parse.urlsplit(download_url).scheme.lower() in ("http", "https"):
         import requests
-        headers = {"User-Agent": common.USER_AGENT}
+        from requests.structures import CaseInsensitiveDict
+        request_headers = CaseInsensitiveDict({"User-Agent": common.USER_AGENT})
+        if headers:
+            request_headers.update(headers)
         if http_representation == "encoded":
             # Avoid negotiated compression, but preserve any encoding the source
             # supplies anyway (for example a deposited gzip file named .rds).
-            headers["Accept-Encoding"] = "identity"
-        with closing(requests.get(download_url, headers=headers,
+            request_headers["Accept-Encoding"] = "identity"
+        with closing(requests.get(download_url, headers=request_headers,
                                   timeout=timeout, stream=True)) as response:
             response.raise_for_status()
             # Requests decodes content encoding before yielding chunks; a wire
@@ -237,10 +241,11 @@ def with_retries(
         max_retries=DEFAULT_MAX_RETRIES,
         retry_backoff=DEFAULT_RETRY_BACKOFF,
         retry_max_delay=DEFAULT_RETRY_MAX_DELAY,
-        may_retry=None):
+        may_retry=None,
+        retry_statuses=RETRYABLE_HTTP_STATUSES):
     """Return attempt(), retrying transient HTTP(S) failures.
 
-    Connection errors, 408/429/5xx responses and empty bodies (EmptyResponse)
+    Connection errors, the selected HTTP error statuses and empty bodies (EmptyResponse)
     are retried with doubling backoff capped by retry_max_delay; Retry-After is
     honored within that cap. Other schemes and other errors are not retried,
     nor is any failure for which may_retry(error) is false. Options must
@@ -254,7 +259,7 @@ def with_retries(
         try:
             return attempt()
         except BaseException as error:
-            retryable = isinstance(error, EmptyResponse) or is_retryable_http_error(error)
+            retryable = isinstance(error, EmptyResponse) or is_retryable_http_error(error, retry_statuses=retry_statuses)
             if not http or not retryable or (may_retry is not None and not may_retry(error)):
                 raise
             if number == max_retries:
@@ -370,7 +375,9 @@ def fetch_bytes(
         retry_max_delay=DEFAULT_RETRY_MAX_DELAY,
         allow_empty=False,
         max_bytes=None,
-        offline=None):
+        offline=None,
+        headers=None,
+        retry_statuses=RETRYABLE_HTTP_STATUSES):
     """
     Return a remote resource's bytes in memory, transferred and retried
     exactly as fetch_file downloads are. Nothing is written to disk.
@@ -383,11 +390,20 @@ def fetch_bytes(
     download_url : str
         HTTP, HTTPS, FTP, or file:// URL.
 
+    headers : mapping of str to str, optional
+        HTTP(S) request headers, including a caller-specific User-Agent. Names
+        override defaults case-insensitively. Requests follows redirects, so
+        use custom headers only with trusted redirect destinations.
+
     timeout, max_retries, retry_backoff, retry_max_delay : optional
         As for fetch_file: a per-attempt timeout (None waits indefinitely),
-        and retries of connection errors, 408/429/5xx responses and empty
+        and retries of connection errors, selected HTTP error responses and empty
         bodies with capped backoff that honors Retry-After. Only HTTP(S)
         transfers are retried.
+
+    retry_statuses : iterable of int, optional
+        HTTP error status codes to retry. Defaults to 408, 429, 500, 502,
+        503, and 504. Connection errors and timeouts retain their usual policy.
 
     allow_empty : bool, optional
         Accept an empty body, default False. An empty HTTP response is
@@ -427,6 +443,11 @@ def fetch_bytes(
         raise ValueError("URL not provided")
     if not isinstance(allow_empty, bool):
         raise ValueError("allow_empty must be a boolean")
+    retry_statuses = frozenset(retry_statuses)
+    if any(not isinstance(code, int) or not 400 <= code <= 599 for code in retry_statuses):
+        raise ValueError("retry_statuses must contain integer HTTP error codes (400-599)")
+    if headers and urllib.parse.urlsplit(download_url).scheme.lower() not in ("http", "https"):
+        raise ValueError("headers require an HTTP(S) URL")
     validate_limit("max_bytes", max_bytes)
     if max_bytes == 0 and not allow_empty:
         raise ValueError("max_bytes=0 allows only an empty body; pass allow_empty=True")
@@ -438,7 +459,7 @@ def fetch_bytes(
 
     def attempt():
         buffer = io.BytesIO()
-        stream_fn(download_url, buffer, timeout=timeout, max_bytes=max_bytes, offline=offline)
+        stream_fn(download_url, buffer, timeout=timeout, max_bytes=max_bytes, offline=offline, headers=headers)
         if not buffer.getbuffer().nbytes and not allow_empty:
             raise EmptyResponse("the transfer delivered no bytes")
         return buffer.getvalue()
@@ -446,7 +467,8 @@ def fetch_bytes(
     try:
         return retries_fn(
             download_url, attempt, max_retries=max_retries,
-            retry_backoff=retry_backoff, retry_max_delay=retry_max_delay)
+            retry_backoff=retry_backoff, retry_max_delay=retry_max_delay,
+            retry_statuses=retry_statuses)
     except EmptyResponse as error:
         raise ValueError(
             "%s returned no bytes; pass allow_empty=True if an empty body is expected"

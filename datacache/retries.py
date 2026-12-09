@@ -53,11 +53,11 @@ def _contains_tls_error(error):
     return False
 
 
-def is_retryable_http_error(error):
+def is_retryable_http_error(error, *, retry_statuses=RETRYABLE_HTTP_STATUSES):
     """Whether a failed HTTP attempt is transient and worth retrying.
 
     Retryable failures are HTTP responses with a status in
-    RETRYABLE_HTTP_STATUSES (408, 429, 500, 502, 503 and 504) and Requests
+    retry_statuses (by default 408, 429, 500, 502, 503 and 504) and Requests
     connection errors, timeouts and truncated chunked bodies. TLS failures
     wrapped in a connection error are not retried, since repeating the
     handshake will not fix a certificate or protocol problem. Pair with
@@ -67,7 +67,7 @@ def is_retryable_http_error(error):
     """
     import requests
     if isinstance(error, requests.HTTPError):
-        return error.response is not None and error.response.status_code in RETRYABLE_HTTP_STATUSES
+        return error.response is not None and error.response.status_code in retry_statuses
     transient = isinstance(error, (
         requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError))
     return transient and not _contains_tls_error(error)

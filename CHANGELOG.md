@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.41.0
+
+- Support optional HTTP request headers on `fetch_bytes`, including a custom User-Agent, and caller-selected HTTP retry status codes.
+
 ## 1.38.0
 
 - Add shared stdlib-only `datacache.cli_help` module (`HelpArgumentParser`,

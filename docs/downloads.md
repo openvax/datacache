@@ -221,7 +221,7 @@ progress callback exceptions, and transformation/integrity/publication errors
 are not retried. Local file and FTP transfers remain single attempts. Cache
 reuse and read-only inspection make no requests and do not wait.
 
-Every HTTP and HTTPS request, including resumed range requests and
+By default, every HTTP and HTTPS request, including resumed range requests and
 `fetch_bytes`, sends `User-Agent: datacache/<version>
 (+https://github.com/openvax/datacache)`. Some hosts, IEDB among them, refuse
 Requests' default `python-requests` User-Agent.
@@ -283,6 +283,11 @@ POSIX filesystem.
 `fetch_bytes` returns a resource's bytes in memory with the same transport,
 TLS trust and retry policy as `fetch_file`, without writing to disk. It suits
 small resources such as directory listings, and caches that are read-only.
+
+For an HTTP metadata endpoint, pass `headers={"User-Agent": "my-client/1.0"}`
+to identify the requesting application. The headers apply on every attempt.
+Use `retry_statuses` to supply the HTTP error codes a source treats as
+transient. The retry count and maximum wait still apply.
 
 Metadata that changes upstream, such as a list of releases, can be cached and
 refreshed periodically. `expire_after` is named as in requests-cache, and
