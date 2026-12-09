@@ -487,3 +487,20 @@ def test_windows_reports_an_overlong_journal_name_too(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="Cannot rebuild"):
         database_helpers._explain_rebuild_failure(
             str(tmp_path / "x.db"), sqlite3.OperationalError("unable to open database file"))
+
+
+@pytest.mark.parametrize("stored", [[], [1.5], [None], [1, 2], [0], ["1"]])
+def test_cache_version_must_be_recorded_exactly_once(tmp_path, stored):
+    path = tmp_path / "records.db"
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TABLE _datacache_metadata(version)")
+        db.executemany("INSERT INTO _datacache_metadata VALUES (?)", [(v,) for v in stored])
+        db.commit()
+    if not stored:
+        assert connect_if_correct_version(path, 0) is None
+    elif stored in ([0], ["1"]):
+        with closing(connect_if_correct_version(path, int(stored[0]))) as connection:
+            assert connection is not None
+    else:
+        with pytest.raises(ValueError, match="version"):
+            connect_if_correct_version(path, 1)

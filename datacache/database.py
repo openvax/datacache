@@ -173,12 +173,15 @@ class Database:
         query = "SELECT %s FROM %s" % (
             quote_identifier("version"),
             quote_identifier(METADATA_TABLE_NAME))
-        cursor = self.connection.execute(query)
-        version = cursor.fetchone()
-        if not version:
-            return 0
-        else:
-            return int(version[0])
+        rows = self.connection.execute(query).fetchmany(2)
+        if not rows:
+            return None
+        if len(rows) != 1:
+            raise ValueError("Expected a single stored database version")
+        value = rows[0][0]
+        if not isinstance(value, (int, str)):
+            raise ValueError("Expected an integer database version, got %r" % (value,))
+        return int(value)
 
     def _finalize_database(self, version):
         """

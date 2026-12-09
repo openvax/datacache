@@ -64,6 +64,7 @@ def connect_if_correct_version(db_path, version, *, read_only=False):
     ValueError
         For malformed stored version values.
     """
+    require_integer(version, "version")
     try:
         os.stat(db_path)
     except FileNotFoundError:
