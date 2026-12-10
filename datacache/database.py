@@ -24,8 +24,8 @@ from .progress import Progress
 
 
 def require_integer(value, name):
-    """Raise TypeError unless value is an int."""
-    if not isinstance(value, int):
+    """Raise TypeError unless value is an int (excluding bool)."""
+    if isinstance(value, bool) or not isinstance(value, int):
         raise TypeError("%s: expected an integer, got %r" % (name, value))
 
 
@@ -36,13 +36,19 @@ def require_string(value, name):
 
 
 def require_iterable_of(values, types, name="values"):
-    """Raise TypeError unless values is iterable and every item is one of types."""
+    """Raise TypeError unless values is iterable and every item is one of types.
+
+    Returns the materialized list so one-shot iterators are never consumed by
+    validation before use (#170).
+    """
     try:
-        wrong = [value for value in values if not isinstance(value, types)]
+        items = list(values)
     except TypeError:
         raise TypeError("%s: expected an iterable, got %r" % (name, values)) from None
+    wrong = [value for value in items if not isinstance(value, types)]
     if wrong:
         raise TypeError("%s: expected items of type %s, got %r" % (name, types, wrong[0]))
+    return items
 
 
 logger = logging.getLogger(__name__)
@@ -160,25 +166,36 @@ class Database:
         return tables_exist(self.connection, table_names)
 
     def has_version(self):
-        """Does this database have version information?
-
-        The absence of version information indicates that this database was
-        either not created by datacache or is incomplete.
-        """
-        return self.has_table(METADATA_TABLE_NAME)
+        """Is an integer version recorded in the metadata table? (#169)"""
+        return self.version() is not None
 
     def version(self):
-        """What's the version of this database? Found in metadata attached
-        by datacache when creating this database."""
+        """Return the recorded integer version, or ``None`` when metadata is absent.
+
+        Raises
+        ------
+        ValueError
+            When the metadata table contains multiple rows or a malformed
+            stored version value (such as a float, boolean, NULL, or
+            non-integer text) (#169).
+        """
+        if not self.has_table(METADATA_TABLE_NAME):
+            return None
         query = "SELECT %s FROM %s" % (
             quote_identifier("version"),
             quote_identifier(METADATA_TABLE_NAME))
-        cursor = self.connection.execute(query)
-        version = cursor.fetchone()
-        if not version:
-            return 0
-        else:
-            return int(version[0])
+        rows = self.connection.execute(query).fetchmany(2)
+        if not rows:
+            return None
+        if len(rows) != 1:
+            raise ValueError(
+                "Database metadata table %r contains multiple version rows" % (METADATA_TABLE_NAME,))
+        raw = rows[0][0]
+        if isinstance(raw, bool) or not isinstance(raw, (int, str)):
+            raise ValueError("Malformed stored database version: %r" % (raw,))
+        if isinstance(raw, str):
+            return int(raw)
+        return raw
 
     def _finalize_database(self, version):
         """
@@ -196,9 +213,10 @@ class Database:
                 quote_identifier("version"))
         self.execute_sql(create_metadata_sql)
         insert_version_sql = \
-            "INSERT INTO %s VALUES (%s)" % (
-                quote_identifier(METADATA_TABLE_NAME), version)
-        self.execute_sql(insert_version_sql)
+            "INSERT INTO %s VALUES (?)" % (
+                quote_identifier(METADATA_TABLE_NAME),)
+        logger.info("Running sqlite query: \"%s\" with (%r,)", insert_version_sql, version)
+        self.connection.execute(insert_version_sql, (version,))
 
     def _create_table(self, table_name, column_types, primary=None, nullable=()):
         """Creates a sqlite3 table from the given metadata.
@@ -216,10 +234,10 @@ class Database:
             Names of columns which have null values
         """
         require_string(table_name, "table name")
-        require_iterable_of(column_types, tuple, name="rows")
+        column_types = require_iterable_of(column_types, tuple, name="rows")
         if primary is not None:
             require_string(primary, "primary")
-        require_iterable_of(nullable, str, name="nullable")
+        nullable = set(require_iterable_of(nullable, str, name="nullable"))
 
         column_decls = []
         for column_name, column_type in column_types:
@@ -277,6 +295,10 @@ class Database:
 
         version : int
         """
+        tables = list(tables)
+        reserved_names = {fold_identifier(table.name) for table in tables} | {
+            fold_identifier(METADATA_TABLE_NAME)
+        }
         # Explicit BEGIN includes DDL in the transaction on all supported
         # Python sqlite3 versions. A caller's pending drops join this transaction.
         with self.connection:
@@ -289,10 +311,10 @@ class Database:
                     primary=table.primary_key,
                     nullable=table.nullable)
                 self._fill_table(table.name, table.iter_rows(), show_progress=show_progress, total=table.row_count)
-                self._create_indices(table.name, table.indices)
+                self._create_indices(table.name, table.indices, reserved_names=reserved_names)
             self._finalize_database(version)
 
-    def _create_index(self, table_name, index_columns):
+    def _create_index(self, table_name, index_columns, *, reserved_names=()):
         """
         Creates an index over multiple columns of a given table.
 
@@ -302,21 +324,29 @@ class Database:
 
         index_columns : iterable of str
             Which columns should be indexed
-        """
 
+        reserved_names : iterable of str, optional
+            SQLite object names (such as tables yet to be created in the same
+            build) that generated index names must not claim (#168).
+        """
+        index_columns = tuple(index_columns)
         logger.info(
             "Creating index on %s (%s)",
             table_name,
             ", ".join(index_columns))
-        index_columns = tuple(index_columns)
         base_name = "%s_index_%s" % (
             table_name,
             "_".join(index_columns))
         index_name = base_name
         suffix = 2
+        reserved = {fold_identifier(name) for name in reserved_names}
         table_indices = {row[1]: row[4] for row in self.connection.execute(
             "PRAGMA index_list(%s)" % quote_identifier(table_name))}
         while True:
+            if fold_identifier(index_name) in reserved:
+                index_name = "%s_%d" % (base_name, suffix)
+                suffix += 1
+                continue
             existing = self.connection.execute(
                 "SELECT name FROM sqlite_master WHERE name = ? COLLATE NOCASE "
                 "AND type IN ('table', 'view', 'index')", (index_name,)).fetchone()
@@ -338,7 +368,7 @@ class Database:
                 quote_identifier(table_name),
                 ", ".join(quote_identifier(c) for c in index_columns)))
 
-    def _create_indices(self, table_name, indices):
+    def _create_indices(self, table_name, indices, *, reserved_names=()):
         """
         Create multiple indices (each over multiple columns) on a given table.
 
@@ -348,8 +378,11 @@ class Database:
 
         indices : iterable of tuples
             Multiple groups of columns, each of which should be indexed.
+
+        reserved_names : iterable of str, optional
+            SQLite object names that generated index names must not claim (#168).
         """
         require_string(table_name, "table_name")
-        require_iterable_of(indices, (tuple, list))
+        indices = require_iterable_of(indices, (tuple, list))
         for index_column_set in indices:
-            self._create_index(table_name, index_column_set)
+            self._create_index(table_name, index_column_set, reserved_names=reserved_names)

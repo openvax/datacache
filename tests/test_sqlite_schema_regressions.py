@@ -126,3 +126,102 @@ def test_legacy_cache_hit_does_not_add_missing_index(tmp_path):
     with closing(db_from_dataframe(path, "records", frame, indices=[("a_b", "c"), ("a", "b_c")])) as connection:
         assert list(index_columns(connection, "records").values()) == [("a_b", "c")]
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "table_order",
+    [
+        ("reads_index_id", "reads"),
+        ("reads", "reads_index_id"),
+        ("reads", "READS_INDEX_ID"),
+    ],
+)
+def test_generated_index_avoids_colliding_with_later_table_names(tmp_path, table_order):
+    """Index name allocation must account for all requested tables regardless of order (#168)."""
+    df = pd.DataFrame({"id": [1]})
+    path = tmp_path / ("order-%s.db" % "-".join(table_order))
+    with closing(
+        db_from_dataframes_with_absolute_path(
+            path,
+            dict.fromkeys(table_order, df),
+            table_names_to_indices={"reads": [("id",)]},
+        )
+    ) as connection:
+        indexes = index_columns(connection, "reads")
+        assert indexes == {"reads_index_id_2": ("id",)}
+        for table_name in table_order:
+            assert connection.execute(
+                "SELECT id FROM %s" % quote_identifier(table_name)
+            ).fetchall() == [(1,)]
+
+
+def test_version_checks_reject_empty_metadata_and_malformed_stored_versions(tmp_path):
+    """Empty metadata table never matches version 0; fractional/malformed versions raise ValueError (#169)."""
+    empty_path = tmp_path / "empty.db"
+    with closing(sqlite3.connect(empty_path)) as conn:
+        conn.execute("CREATE TABLE _datacache_metadata(version INT)")
+        conn.commit()
+    assert connect_if_correct_version(empty_path, 0) is None
+    with closing(Database(empty_path, must_exist=True)) as db:
+        assert db.has_version() is False
+        assert db.version() is None
+
+    for name, value in [("fraction.db", 1.5), ("null.db", None), ("text.db", "abc")]:
+        path = tmp_path / name
+        with closing(sqlite3.connect(path)) as conn:
+            conn.execute("CREATE TABLE _datacache_metadata(version)")
+            conn.execute("INSERT INTO _datacache_metadata VALUES (?)", (value,))
+            conn.commit()
+        with pytest.raises(ValueError, match="version|invalid literal"):
+            connect_if_correct_version(path, 1)
+
+    for name, value, expected in [("zero.db", 0, 0), ("str_int.db", "1", 1)]:
+        path = tmp_path / name
+        with closing(sqlite3.connect(path)) as conn:
+            conn.execute("CREATE TABLE _datacache_metadata(version)")
+            conn.execute("INSERT INTO _datacache_metadata VALUES (?)", (value,))
+            conn.commit()
+        with closing(connect_if_correct_version(path, expected)) as conn:
+            assert conn is not None
+
+    multi_path = tmp_path / "multi.db"
+    with closing(sqlite3.connect(multi_path)) as conn:
+        conn.execute("CREATE TABLE _datacache_metadata(version INT)")
+        conn.execute("INSERT INTO _datacache_metadata VALUES (1)")
+        conn.execute("INSERT INTO _datacache_metadata VALUES (2)")
+        conn.commit()
+    with pytest.raises(ValueError, match="multiple version rows"):
+        connect_if_correct_version(multi_path, 1)
+
+    overflow_path = tmp_path / "overflow.db"
+    with closing(db_from_dataframe(overflow_path, "records", pd.DataFrame({"id": [1]}), version=0)):
+        pass
+    with pytest.raises(OverflowError):
+        db_from_dataframe(overflow_path, "records", pd.DataFrame({"id": [2]}), version=2**63)
+    with closing(connect_if_correct_version(overflow_path, 0)) as conn:
+        assert conn.execute("SELECT id FROM records").fetchall() == [(1,)]
+
+
+def test_database_create_creates_indexes_supplied_as_iterators():
+    """One-shot iterators for indices, column_types, and nullable must not be lost during validation (#170)."""
+    from datacache.database_table import DatabaseTable
+
+    db = Database(":memory:")
+    try:
+        table = DatabaseTable(
+            "reads",
+            iter([("id", "INT"), ("note", "TEXT")]),
+            lambda: [(1, None)],
+            indices=iter([("id",), ("id", "note")]),
+            nullable=iter(["note"]),
+        )
+        db.create(iter([table]), version=1)
+        assert set(index_columns(db.connection, "reads").values()) == {
+            ("id",),
+            ("id", "note"),
+        }
+        # Direct _create_indices call with a one-shot iterator also creates the index.
+        db._create_indices("reads", iter([("note",)]))
+        assert ("note",) in set(index_columns(db.connection, "reads").values())
+    finally:
+        db.close()
