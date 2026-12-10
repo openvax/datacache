@@ -12,7 +12,7 @@ import pytest
 from datacache import (
     FileValidationError, VersionedDatasetRegistry, inspect_bundle, install_bundle,
 )
-from datacache import bundle_store, bundles, download
+from datacache import bundle_store, bundles, download, streaming
 
 pytestmark = pytest.mark.skipif(os.name != 'posix', reason='POSIX bundle locks')
 
@@ -288,7 +288,7 @@ def test_unverified_reuse_checks_full_source_identity(tmp_path, monkeypatch, cha
         requests.append(url)
         return handle.write(bodies[url])
 
-    monkeypatch.setattr(download, '_stream_to_file', stream)
+    monkeypatch.setattr(streaming, 'stream_to_file', stream)
     dest = tmp_path / 'data'
     original = {'data': {'url': original_url, 'size': 8}}
     changed = {'data': {'url': changed_url, 'size': 8}}

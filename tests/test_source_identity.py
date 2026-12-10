@@ -16,7 +16,7 @@ from datacache import (
     FileValidationError, VersionedDatasetRegistry, inspect_bundle,
     inspect_materialization, install_bundle, materialize,
 )
-from datacache import bundle_store, bundles, download, materialization
+from datacache import bundle_store, bundles, download, materialization, streaming
 
 DATA = b'example dataset\n'
 COMPRESSED = gzip.compress(DATA, mtime=0)
@@ -181,7 +181,7 @@ def test_bundle_identity_rejects_changed_effective_transform(tmp_path, extension
 @pytest.mark.parametrize('url', ['https://example.test/source.gz?token=secret',
                                  'https://example.test/download?filename=source.gz'])
 def test_bundle_identity_tracks_query_selected_transform_without_recording_query(tmp_path, monkeypatch, url):
-    monkeypatch.setattr(download, '_stream_to_file', lambda url, handle, **kwargs: handle.write(COMPRESSED))
+    monkeypatch.setattr(streaming, 'stream_to_file', lambda url, handle, **kwargs: handle.write(COMPRESSED))
     store = tmp_path / 'store'
     assets = {'data': {'url': url, 'source_identity': IDENTITY}}
     paths = install_bundle(store, assets, verified=False)
@@ -235,7 +235,7 @@ def test_bundle_identity_requires_valid_transform_receipt(tmp_path, transforms):
 @pytest.mark.parametrize('pinned', [False, True])
 def test_bundle_identity_without_transform_receipt_only_reuses_original_url(tmp_path, monkeypatch, pinned):
     url = 'https://example.test/download?filename=data.gz'
-    monkeypatch.setattr(download, '_stream_to_file', lambda url, handle, **kwargs: handle.write(COMPRESSED))
+    monkeypatch.setattr(streaming, 'stream_to_file', lambda url, handle, **kwargs: handle.write(COMPRESSED))
     store = tmp_path / 'store'
     spec = {'url': url, 'source_identity': IDENTITY}
     if pinned:
@@ -440,7 +440,7 @@ def test_trusted_hashes_still_verify_bytes_with_declared_identity(artifact):
 @pytest.mark.parametrize('kind', ['bundle', 'materialization'])
 def test_identity_preserves_redacted_actual_origin_and_fingerprint(tmp_path, monkeypatch, kind):
     url = 'https://user:secret@example.test/source?token=secret#private'
-    monkeypatch.setattr(download, '_stream_to_file', lambda url, handle, **kwargs: handle.write(DATA))
+    monkeypatch.setattr(streaming, 'stream_to_file', lambda url, handle, **kwargs: handle.write(DATA))
     store = tmp_path / 'store'
     sources = {'data': {'url': url, 'source_identity': IDENTITY}}
     if kind == 'bundle':

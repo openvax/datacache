@@ -12,7 +12,7 @@ import zipfile
 import pytest
 
 from datacache import Cache, FileValidationError, fetch_bytes, fetch_file, install_bundle
-from datacache import download
+from datacache import decompress, download
 from datacache.download import validate_download_options
 
 BODY = bytes(range(256)) * 256  # 64 KiB that doesn't compress to nothing.
@@ -182,9 +182,9 @@ def test_html_conversion_cant_be_bounded(serve, tmp_path):
     url, requests = serve(path="/table.html")
     with pytest.raises(ValueError, match="HTML-to-CSV"):
         fetch_file(url, destination=tmp_path / "table.csv", max_bytes=10)
-    # The converter guards itself too, for direct callers of the old entry point.
+    # The converter guards itself too, for direct callers of decompress.
     with pytest.raises(ValueError, match="HTML-to-CSV"):
-        download._download_and_decompress_if_necessary(str(tmp_path / "table.csv"), url, max_bytes=10)
+        decompress.download_and_decompress_if_necessary(str(tmp_path / "table.csv"), url, max_bytes=10)
     assert requests == []
 
 

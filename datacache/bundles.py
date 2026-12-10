@@ -10,17 +10,19 @@ import shutil
 import unicodedata
 from uuid import uuid4
 
-from ._filesystem import path_present, read_json, write_json
-from ._source_identity import normalize_source_identity, source_identity_matches
 from .bundle_store import (
     INVALID_STORE_ERRORS, MANIFEST, BundleStore, discard_private_directory, hash_file, local_file_identity,
-    private_directory, prune_bundles, require_directory, source_fingerprint, user_key, validate_distinct_paths, validate_no_sidecar_collisions,
+    normalize_source_identity, private_directory, prune_bundles, require_directory, source_fingerprint,
+    source_identity_matches, user_key, validate_distinct_paths, validate_no_sidecar_collisions,
     validate_path_component, validate_relative_name,
 )
-from .download import download_transform, normal_creation_mode, validate_download_options, validate_size_within_limit
+from .download import download_transform, validate_download_options
+from .filesystem import path_present, read_json, write_json
 from .integrity import FileValidationError, validate_expectations
 from .provenance import redact_url
 from .space import translate_enospc
+from .staging import normal_creation_mode
+from .streaming import validate_size_within_limit
 
 FORMAT = 1
 

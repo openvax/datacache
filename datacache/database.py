@@ -112,12 +112,9 @@ class Database:
         else:
             self.connection = sqlite3.connect(path, check_same_thread=False)
 
-    def _commit(self):
-        self.connection.commit()
-
     def close(self):
-        """Commit changes and close database connection"""
-        self._commit()
+        """Commit pending changes and close the database connection."""
+        self.connection.commit()
         self.connection.close()
 
     def table_names(self):
@@ -197,14 +194,13 @@ class Database:
             return int(raw)
         return raw
 
-    def _finalize_database(self, version):
-        """
-        Create metadata table for database with version number.
+    def write_version(self, version):
+        """Create the metadata table and record the integer schema version.
 
         Parameters
         ----------
         version : int
-            Tag created database with user-specified version number
+            Integer version number recorded in ``_datacache_metadata``.
         """
         require_integer(version, "version")
         create_metadata_sql = \
@@ -218,20 +214,19 @@ class Database:
         logger.info("Running sqlite query: \"%s\" with (%r,)", insert_version_sql, version)
         self.connection.execute(insert_version_sql, (version,))
 
-    def _create_table(self, table_name, column_types, primary=None, nullable=()):
-        """Creates a sqlite3 table from the given metadata.
+    def create_table(self, table_name, column_types, primary=None, nullable=()):
+        """Create a SQLite table from column type and constraint metadata.
 
         Parameters
         ----------
-
-        column_types : list of (str, str) pairs
-            First element of each tuple is the column name, second element is the sqlite3 type
-
-        primary : str, optional
-            Which column is the primary key
-
-        nullable : iterable, optional
-            Names of columns which have null values
+        table_name : str
+            Name of the SQLite table to create.
+        column_types : iterable of tuple[str, str]
+            Pairs of ``(column_name, sqlite_type)``.
+        primary : str or None, optional
+            Column name declared ``UNIQUE PRIMARY KEY``.
+        nullable : iterable of str, optional
+            Names of columns that permit ``NULL`` values.
         """
         require_string(table_name, "table name")
         column_types = require_iterable_of(column_types, tuple, name="rows")
@@ -253,7 +248,20 @@ class Database:
                 quote_identifier(table_name), column_decl_str)
         self.execute_sql(create_table_sql)
 
-    def _fill_table(self, table_name, rows, *, show_progress=False, total=None):
+    def fill_table(self, table_name, rows, *, show_progress=False, total=None):
+        """Insert an iterable of row tuples into an existing table in batches.
+
+        Parameters
+        ----------
+        table_name : str
+            Existing SQLite table name.
+        rows : iterable of tuple
+            Row tuples matching the table's column count.
+        show_progress : bool, optional
+            Display a ``tqdm`` row-insertion progress bar. Default is ``False``.
+        total : int or None, optional
+            Optional total row count for progress reporting.
+        """
         require_string(table_name, "table_name")
 
         if not self.has_table(table_name):
@@ -285,15 +293,16 @@ class Database:
                 progress(completed, total)
 
     def create(self, tables, version, *, show_progress=False):
-        """Do the actual work of creating the database, filling its tables with
-        values, creating indices, and setting the datacache version metadata.
+        """Create tables, insert rows, build indices, and record version metadata.
 
         Parameters
         ----------
-        tables : list
-            List of datacache.DatabaseTable objects
-
+        tables : iterable of DatabaseTable
+            Table specifications to create within a single transaction.
         version : int
+            Integer version recorded in ``_datacache_metadata``.
+        show_progress : bool, optional
+            Display ``tqdm`` row-insertion progress bars. Default is ``False``.
         """
         tables = list(tables)
         reserved_names = {fold_identifier(table.name) for table in tables} | {
@@ -305,26 +314,24 @@ class Database:
             if not self.connection.in_transaction:
                 self.connection.execute("BEGIN")
             for table in tables:
-                self._create_table(
+                self.create_table(
                     table_name=table.name,
                     column_types=table.column_types,
                     primary=table.primary_key,
                     nullable=table.nullable)
-                self._fill_table(table.name, table.iter_rows(), show_progress=show_progress, total=table.row_count)
-                self._create_indices(table.name, table.indices, reserved_names=reserved_names)
-            self._finalize_database(version)
+                self.fill_table(table.name, table.iter_rows(), show_progress=show_progress, total=table.row_count)
+                self.create_indices(table.name, table.indices, reserved_names=reserved_names)
+            self.write_version(version)
 
-    def _create_index(self, table_name, index_columns, *, reserved_names=()):
-        """
-        Creates an index over multiple columns of a given table.
+    def create_index(self, table_name, index_columns, *, reserved_names=()):
+        """Create an index over one or more columns of a table.
 
         Parameters
         ----------
         table_name : str
-
+            Name of the indexed SQLite table.
         index_columns : iterable of str
-            Which columns should be indexed
-
+            Column names covered by the index.
         reserved_names : iterable of str, optional
             SQLite object names (such as tables yet to be created in the same
             build) that generated index names must not claim (#168).
@@ -368,21 +375,19 @@ class Database:
                 quote_identifier(table_name),
                 ", ".join(quote_identifier(c) for c in index_columns)))
 
-    def _create_indices(self, table_name, indices, *, reserved_names=()):
-        """
-        Create multiple indices (each over multiple columns) on a given table.
+    def create_indices(self, table_name, indices, *, reserved_names=()):
+        """Create multiple indices on a table.
 
         Parameters
         ----------
         table_name : str
-
-        indices : iterable of tuples
-            Multiple groups of columns, each of which should be indexed.
-
+            Name of the indexed SQLite table.
+        indices : iterable of Sequence[str]
+            Column-name groups, each creating one SQLite index.
         reserved_names : iterable of str, optional
             SQLite object names that generated index names must not claim (#168).
         """
         require_string(table_name, "table_name")
         indices = require_iterable_of(indices, (tuple, list))
         for index_column_set in indices:
-            self._create_index(table_name, index_column_set, reserved_names=reserved_names)
+            self.create_index(table_name, index_column_set, reserved_names=reserved_names)

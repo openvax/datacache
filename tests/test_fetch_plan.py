@@ -34,6 +34,7 @@ from datacache import (
     download,
     fetch_file,
     plan_fetch,
+    streaming,
 )
 
 DATA = b"id,value\n1,example\n"
@@ -79,7 +80,7 @@ def read_only(monkeypatch, *, allow_network=False):
         patch.setattr(os, "open", guarded_os_open)
         for operation in ("mkdir", "makedirs", "remove", "unlink", "rename", "replace", "chmod", "rmdir"):
             patch.setattr(os, operation, reject)
-        patch.setattr(download, "_stream_to_file", reject)
+        patch.setattr(streaming, "stream_to_file", reject)
         if not allow_network:
             patch.setattr(requests, "head", reject)
             patch.setattr(requests, "get", reject)

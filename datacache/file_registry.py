@@ -10,7 +10,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ._filesystem import file_lock, write_json
+from .filesystem import file_lock, write_json
 from .download import fetch_file
 from .integrity import sha256_stream
 

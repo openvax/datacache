@@ -16,7 +16,7 @@ from datacache import connect_if_correct_version
 from ._db_helpers import db_from_dataframe, db_from_dataframes
 from datacache.database import Database, fold_identifier, quote_identifier
 from datacache import database_helpers
-from datacache.database_helpers import _create_cached_db, db_from_dataframes_with_absolute_path
+from datacache.database_helpers import create_cached_db, db_from_dataframes_with_absolute_path
 from datacache.database_table import DatabaseTable
 
 
@@ -117,13 +117,13 @@ def test_failed_rebuild_preserves_data_version_and_permissions(tmp_path, monkeyp
         error = OverflowError
     elif failure == "interrupt":
         values = list(range(1001))
-        original = Database._create_indices
+        original = Database.create_indices
 
         def interrupt(self, *args, **kwargs):
             original(self, *args, **kwargs)
             raise KeyboardInterrupt()
 
-        monkeypatch.setattr(Database, "_create_indices", interrupt)
+        monkeypatch.setattr(Database, "create_indices", interrupt)
         error = KeyboardInterrupt
     with pytest.raises(error):
         db_from_dataframe(path, "records", pd.DataFrame({"value": values}),
@@ -197,7 +197,7 @@ def test_failed_overwrite_restores_views_and_triggers(tmp_path, monkeypatch, fai
         def interrupt(*args, **kwargs):
             raise KeyboardInterrupt()
 
-        monkeypatch.setattr(Database, "_create_indices", interrupt)
+        monkeypatch.setattr(Database, "create_indices", interrupt)
         error = KeyboardInterrupt
     with pytest.raises(error):
         db_from_dataframe(path, "records", pd.DataFrame({"value": [1, 1]}),
@@ -242,7 +242,7 @@ def test_concurrent_new_database_creators_reuse_winner(tmp_path, symlink):
             yield (value,)
 
         table = DatabaseTable("records", [("value", "INT")], rows)
-        with closing(_create_cached_db(path, [table])) as connection:
+        with closing(create_cached_db(path, [table])) as connection:
             return connection.execute("SELECT value FROM records").fetchone()[0]
 
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -346,7 +346,7 @@ def test_new_failed_creator_does_not_remove_concurrent_winner(tmp_path):
     def fail():
         table = DatabaseTable("records", [("id", "INT")], failed_rows)
         with pytest.raises(RuntimeError, match="another creator"):
-            _create_cached_db(path, [table])
+            create_cached_db(path, [table])
 
     with ThreadPoolExecutor(max_workers=1) as executor:
         failed = executor.submit(fail)
@@ -474,16 +474,22 @@ def test_a_lock_during_a_rebuild_is_reported_as_a_lock(tmp_path, monkeypatch):
 
 def test_windows_reports_an_overlong_journal_name_too(tmp_path, monkeypatch):
     # Windows raises ERROR_FILENAME_EXCED_RANGE (206) instead of ENAMETOOLONG.
+    path = tmp_path / "x.db"
+    with closing(db_from_dataframe(path, "records", pd.DataFrame({"value": [1]}))):
+        pass
     real_stat = os.stat
 
-    def windows_stat(path, *args, **kwargs):
-        if os.fspath(path).endswith("-journal"):
+    def windows_stat(target, *args, **kwargs):
+        if os.fspath(target).endswith("-journal"):
             error = OSError(errno.ENOENT, "The filename or extension is too long")
             error.winerror = 206
             raise error
-        return real_stat(path, *args, **kwargs)
+        return real_stat(target, *args, **kwargs)
+
+    def fail_drop(*args, **kwargs):
+        raise sqlite3.OperationalError("unable to open database file")
 
     monkeypatch.setattr(database_helpers.os, "stat", windows_stat)
+    monkeypatch.setattr(Database, "drop_all_tables", fail_drop)
     with pytest.raises(ValueError, match="Cannot rebuild"):
-        database_helpers._explain_rebuild_failure(
-            str(tmp_path / "x.db"), sqlite3.OperationalError("unable to open database file"))
+        db_from_dataframe(path, "records", pd.DataFrame({"value": [2]}), overwrite=True)

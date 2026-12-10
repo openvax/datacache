@@ -16,12 +16,10 @@ from contextlib import closing, ExitStack
 import io
 import logging
 import os
-import sys
 import time
 import urllib.parse
 
 from . import common, provenance
-from ._staging import open_staging_file, remove_staging_file
 from .common import parse_content_length
 from .offline import offline_source, require_online
 from .progress import Progress
@@ -30,6 +28,7 @@ from .retries import (
     RETRYABLE_HTTP_STATUSES, error_description, is_retryable_http_error, retry_delay, validate_retry_options,
 )
 from .space import InsufficientSpaceError, free_disk_bytes, is_enospc
+from .staging import open_staging_file, remove_staging_file
 
 logger = logging.getLogger("datacache.download")
 
@@ -37,8 +36,29 @@ logger = logging.getLogger("datacache.download")
 DEFAULT_CHUNK_SIZE = 2 ** 20  # 1 MB
 
 
-def _facade():
-    return sys.modules.get("datacache.download")
+def _origin(url):
+    parts = urllib.parse.urlsplit(url)
+    port = parts.port
+    if port is None:
+        port = 443 if parts.scheme == "https" else 80
+    return parts.scheme, parts.hostname, port
+
+
+def header_session(header_names):
+    """Return a ``requests.Session`` that strips caller headers on cross-origin redirects."""
+    from requests import Session
+
+    caller_headers = tuple(header_names)
+
+    class _ScopedHeaderSession(Session):
+        def rebuild_auth(self, prepared_request, response):
+            if _origin(prepared_request.url) != _origin(response.request.url):
+                for name in caller_headers:
+                    prepared_request.headers.pop(name, None)
+                prepared_request.headers.setdefault("User-Agent", common.USER_AGENT)
+            super().rebuild_auth(prepared_request, response)
+
+    return _ScopedHeaderSession()
 
 
 class EmptyResponse(Exception):
@@ -145,7 +165,7 @@ def stream_to_file(
     handle, one chunk at a time, so the entire payload never has to be held in
     memory at once.
 
-    This performs one attempt. _download_to_temp_file owns retries and creates
+    This performs one attempt. ``download_to_temp_file`` owns retries and creates
     a fresh staging file for each attempt.
 
     If `progress_callback` is given it is called as
@@ -161,8 +181,6 @@ def stream_to_file(
     Returns the total number of bytes written.
     """
     require_online(download_url, offline=offline)
-    facade = _facade()
-    chunks_fn = getattr(facade, "http_chunks", http_chunks)
     bytes_downloaded = 0
     target_name = getattr(file_handle, "name", None)
     if max_bytes is not None:
@@ -200,8 +218,7 @@ def stream_to_file(
         with ExitStack() as stack:
             get = requests.get
             if headers:
-                from ._header_session import HeaderSession
-                get = stack.enter_context(HeaderSession(headers)).get
+                get = stack.enter_context(header_session(headers)).get
             response = stack.enter_context(closing(get(
                 download_url, headers=request_headers, timeout=timeout, stream=True)))
             response.raise_for_status()
@@ -214,7 +231,7 @@ def stream_to_file(
             if "Transfer-Encoding" in response.headers:
                 total_bytes = None
             refuse_if_over(total_bytes or 0, max_bytes)
-            for chunk in chunks_fn(response, chunk_size, http_representation):
+            for chunk in http_chunks(response, chunk_size, http_representation):
                 if not chunk:
                     # skip keep-alive chunks that carry no data
                     continue
@@ -256,8 +273,6 @@ def with_retries(
     nor is any failure for which may_retry(error) is false. Options must
     already be validated.
     """
-    facade = _facade()
-    time_mod = getattr(facade, "time", time)
     http = urllib.parse.urlsplit(download_url).scheme.lower() in ("http", "https")
     backoff = retry_backoff
     for number in range(max_retries + 1):
@@ -279,7 +294,7 @@ def with_retries(
             logger.warning("HTTP download attempt %d/%d failed (%s); retrying in %.3g seconds",
                            number + 1, max_retries + 1, error_description(error), delay)
             if delay:
-                time_mod.sleep(delay)
+                time.sleep(delay)
             backoff *= 2  # retry_delay caps it at retry_max_delay.
 
 
@@ -305,12 +320,6 @@ def download_to_temp_file(
     if not download_url:
         raise ValueError("URL not provided")
 
-    facade = _facade()
-    open_fn = getattr(facade, "open_staging_file", open_staging_file)
-    remove_fn = getattr(facade, "remove_staging_file", remove_staging_file)
-    stream_fn = getattr(facade, "_stream_to_file", stream_to_file)
-    retries_fn = getattr(facade, "_with_retries", with_retries)
-
     callback_failed = False
 
     def attempt():
@@ -329,10 +338,10 @@ def download_to_temp_file(
                 raise
 
         try:
-            with Progress(show_progress, "Downloading") as progress, open_fn(
+            with Progress(show_progress, "Downloading") as progress, open_staging_file(
                     directory=directory, suffix='.tmp', prefix=base_name) as tmp:
                 tmp_path = tmp.name
-                count = stream_fn(
+                count = stream_to_file(
                     download_url,
                     tmp,
                     timeout=timeout,
@@ -348,7 +357,7 @@ def download_to_temp_file(
             return tmp_path
         except BaseException as error:
             if tmp_path is not None:
-                remove_fn(tmp_path)
+                remove_staging_file(tmp_path)
             if isinstance(error, InsufficientSpaceError):
                 target = report_path if report_path is not None else (tmp_path or directory or ".")
                 needed = error.needed_bytes if error.needed_bytes is not None else needed_bytes
@@ -366,7 +375,7 @@ def download_to_temp_file(
                 ) from error
             raise
 
-    return retries_fn(
+    return with_retries(
         download_url, attempt, max_retries=max_retries, retry_backoff=retry_backoff,
         retry_max_delay=retry_max_delay, may_retry=lambda error: not callback_failed)
 
@@ -458,19 +467,15 @@ def fetch_bytes(
         raise ValueError("max_bytes=0 allows only an empty body; pass allow_empty=True")
     offline_source(offline)
 
-    facade = _facade()
-    stream_fn = getattr(facade, "_stream_to_file", stream_to_file)
-    retries_fn = getattr(facade, "_with_retries", with_retries)
-
     def attempt():
         buffer = io.BytesIO()
-        stream_fn(download_url, buffer, timeout=timeout, max_bytes=max_bytes, offline=offline, headers=headers)
+        stream_to_file(download_url, buffer, timeout=timeout, max_bytes=max_bytes, offline=offline, headers=headers)
         if not buffer.getbuffer().nbytes and not allow_empty:
             raise EmptyResponse("the transfer delivered no bytes")
         return buffer.getvalue()
 
     try:
-        return retries_fn(
+        return with_retries(
             download_url, attempt, max_retries=max_retries,
             retry_backoff=retry_backoff, retry_max_delay=retry_max_delay,
             retry_statuses=retry_statuses)

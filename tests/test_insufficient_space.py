@@ -26,8 +26,11 @@ import requests
 import datacache
 from datacache import (
     InsufficientSpaceError,
+    decompress,
     download,
     fetch_and_transform,
+    staging,
+    streaming,
     fetch_file,
     materialize,
 )
@@ -168,7 +171,9 @@ def test_enospc_mid_download_removes_staging_and_leaves_no_destination(tmp_path,
         return _EnospcWriter(real_open_staging(*args, **kwargs), fail_after_bytes=64)
 
     monkeypatch.setattr(requests, "get", fake_get)
-    monkeypatch.setattr(download, "open_staging_file", enospc_staging)
+    monkeypatch.setattr(streaming, "open_staging_file", enospc_staging)
+    monkeypatch.setattr(decompress, "open_staging_file", enospc_staging)
+    monkeypatch.setattr(staging, "open_staging_file", enospc_staging)
     monkeypatch.setattr(shutil, "disk_usage", _fake_disk_usage(12))
 
     with pytest.raises(InsufficientSpaceError) as exc_info:
@@ -198,7 +203,7 @@ def test_enospc_mid_download_with_chunked_response_uses_expected_size_or_none(tm
         lambda url, **kwargs: _FakeResponse(payload_chunks, headers={"Transfer-Encoding": "chunked"}),
     )
     monkeypatch.setattr(
-        download,
+        streaming,
         "open_staging_file",
         lambda *args, **kwargs: _EnospcWriter(real_open_staging(*args, **kwargs), fail_after_bytes=32),
     )
@@ -224,7 +229,7 @@ def test_enospc_on_staging_close_removes_staging_file(tmp_path, monkeypatch):
     real_open_staging = download.open_staging_file
 
     monkeypatch.setattr(
-        download,
+        streaming,
         "open_staging_file",
         lambda *args, **kwargs: _EnospcWriter(real_open_staging(*args, **kwargs), fail_on_close=True),
     )
@@ -248,7 +253,7 @@ def test_enospc_preserves_existing_valid_file_on_force_refresh(tmp_path, monkeyp
     real_open_staging = download.open_staging_file
 
     monkeypatch.setattr(
-        download,
+        streaming,
         "open_staging_file",
         lambda *args, **kwargs: _EnospcWriter(real_open_staging(*args, **kwargs), fail_after_bytes=8),
     )
@@ -278,7 +283,7 @@ def test_enospc_during_gzip_and_zip_decompression_cleans_all_staging(tmp_path, m
     def fail_copy(*args, **kwargs):
         raise OSError(errno.ENOSPC, "No space left on device")
 
-    monkeypatch.setattr(download, "_copy_with_progress", fail_copy)
+    monkeypatch.setattr(decompress, "copy_with_progress", fail_copy)
     monkeypatch.setattr(shutil, "disk_usage", _fake_disk_usage(5))
 
     gz_dest = tmp_path / "out_gz.txt"
@@ -389,10 +394,10 @@ def test_enospc_mid_resumable_download_keeps_only_private_partial_and_resumes(tm
 
     # ENOSPC during the final staging copy removes the sibling staging file,
     # leaves destination absent, and retains the completed private partial.
-    real_open_staging = download.open_staging_file
+    real_open_staging = staging.open_staging_file
     with monkeypatch.context() as patch:
         patch.setattr(
-            download,
+            datacache.resume,
             "open_staging_file",
             lambda *args, **kwargs: _EnospcWriter(real_open_staging(*args, **kwargs), fail_after_bytes=16),
         )
@@ -503,7 +508,9 @@ def test_permission_error_is_distinct_from_insufficient_space_and_transport(tmp_
     def deny(*args, **kwargs):
         raise PermissionError(errno.EACCES, "Permission denied", str(dest))
 
-    monkeypatch.setattr(download, "open_staging_file", deny)
+    monkeypatch.setattr(streaming, "open_staging_file", deny)
+    monkeypatch.setattr(decompress, "open_staging_file", deny)
+    monkeypatch.setattr(staging, "open_staging_file", deny)
 
     with pytest.raises(PermissionError) as exc_info:
         fetch_file(source.as_uri(), destination=dest)

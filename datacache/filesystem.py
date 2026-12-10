@@ -12,7 +12,7 @@ import tempfile
 from .integrity import FileValidationError
 
 
-def _rename_noreplace(source, destination):
+def rename_noreplace(source, destination):
     """Atomically rename a file without replacing any destination entry.
 
     No check-then-rename emulation: writers outside DataCache must be protected
@@ -65,7 +65,7 @@ def publish_noclobber(source, destination):
                 getattr(error, 'winerror', None) not in (1, 50, 120)):
             raise
     try:
-        _rename_noreplace(source, destination)
+        rename_noreplace(source, destination)
     except OSError as error:
         if error.errno not in unsupported | {errno.EINVAL}:
             raise

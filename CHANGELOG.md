@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.42.0
+
+- Promote `Database` schema-building operations (`create_table`, `fill_table`, `create_index`, `create_indices`, `write_version`) and `database_helpers.create_cached_db` to documented public methods/functions, and remove the redundant `Database._commit` wrapper.
+- Eliminate all private `_*` modules in `datacache/`: promote `_filesystem.py`, `_staging.py`, `_streaming.py`, and `_decompress.py` to public submodules (`filesystem`, `staging`, `streaming`, `decompress`), fold `_header_session.py` into `streaming.header_session` and `_source_identity.py` into `bundle_store`, and promote `filesystem.rename_noreplace` and `resume.state_directory`.
+- Remove the `_facade()` runtime indirection and private `as _...` re-export aliases (`_download_and_decompress_if_necessary`, `_stream_to_file`, `_download_to_temp_file`, `_publish_staged_file`, `_choose_zip_member`, `_copy_with_progress`, `_with_retries`) from `datacache.download`.
+- Strengthen the AST guard in `tests/test_public_api.py` to forbid private `_*.py` modules, cross-module private imports, and `as _...` private re-aliases.
+
 ## 1.41.1
 
 - Reserve all requested table names (and `_datacache_metadata`) before generating SQLite index names in `Database.create` so index allocation is independent of table insertion order and never collides with a table yet to be created (#168).

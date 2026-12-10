@@ -17,45 +17,17 @@ from datetime import datetime, timedelta, timezone
 import logging
 import math
 import os
-from shutil import copyfileobj  # noqa: F401
 import stat
 from tempfile import TemporaryDirectory
 import time
-from uuid import uuid4  # noqa: F401
 import warnings
 
 from . import common, provenance
-from ._decompress import (
-    choose_zip_member as _choose_zip_member,  # noqa: F401
-    copy_with_progress as _copy_with_progress,  # noqa: F401
-    download_and_decompress_if_necessary as _download_and_decompress_if_necessary,
-)
-from ._staging import (
-    normal_creation_mode,  # noqa: F401
-    open_staging_file,  # noqa: F401
-    publish_file,
-    publish_staged_file as _publish_staged_file,  # noqa: F401
-    remove_staging_file,  # noqa: F401
-)
-from ._streaming import (
-    DEFAULT_CHUNK_SIZE,
-    EmptyResponse,  # noqa: F401
-    LimitedWriter,  # noqa: F401
-    MaxBytesExceeded,  # noqa: F401
-    download_to_temp_file as _download_to_temp_file,  # noqa: F401
-    fetch_bytes,  # noqa: F401
-    http_chunks,  # noqa: F401
-    refuse_if_over,  # noqa: F401
-    stream_to_file as _stream_to_file,  # noqa: F401
-    validate_limit,
-    validate_size_within_limit,
-    with_retries as _with_retries,  # noqa: F401
-)
 from .common import (
     build_local_filename,
-    parse_content_length,  # noqa: F401
     source_suffix,
 )
+from .decompress import download_and_decompress_if_necessary
 from .inspection import path_exists
 from .integrity import (
     FileValidationError,
@@ -72,6 +44,19 @@ from .retries import (
     validate_retry_options,
 )
 from .space import translate_enospc
+from .staging import (
+    normal_creation_mode,  # noqa: F401
+    open_staging_file,  # noqa: F401
+    publish_file,
+    remove_staging_file,  # noqa: F401
+)
+from .streaming import (
+    DEFAULT_CHUNK_SIZE,
+    fetch_bytes,  # noqa: F401
+    http_chunks,  # noqa: F401
+    validate_limit,
+    validate_size_within_limit,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -392,7 +377,7 @@ def _execute_fetch(config, *, cached, refresh):
                 raise
 
     def download_in_full():
-        _download_and_decompress_if_necessary(
+        download_and_decompress_if_necessary(
             full_path=full_path,
             download_url=config.download_url,
             timeout=config.timeout,

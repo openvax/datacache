@@ -10,12 +10,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Private staging-file creation, permission handling, and atomic publication."""
+"""Staging-file creation, permission handling, and atomic publication."""
 
 import logging
 import os
 import stat
-import sys
 from tempfile import gettempdir
 from uuid import uuid4
 
@@ -23,10 +22,6 @@ from . import provenance
 from .integrity import FileValidationError
 
 logger = logging.getLogger("datacache.download")
-
-
-def _facade():
-    return sys.modules.get("datacache.download")
 
 
 def open_staging_file(directory=None, prefix=".datacache-", suffix="", mode=0o600):
@@ -63,10 +58,8 @@ def open_staging_file(directory=None, prefix=".datacache-", suffix="", mode=0o60
         If the staging file cannot be created in ``directory``.
     """
     directory = gettempdir() if directory is None else directory
-    facade = _facade()
-    uuid4_fn = getattr(facade, "uuid4", uuid4)
     for _ in range(100):
-        path = os.path.join(directory, prefix + uuid4_fn().hex + suffix)
+        path = os.path.join(directory, prefix + uuid4().hex + suffix)
         try:
             return open(path, "x+b", opener=lambda name, flags: os.open(name, flags, mode))
         except FileExistsError:
@@ -94,18 +87,15 @@ def normal_creation_mode(directory):
     Never put data in this file: another user might open it before removal.
     Actual download/conversion files remain private through validation.
     """
-    facade = _facade()
-    open_fn = getattr(facade, "open_staging_file", open_staging_file)
-    remove_fn = getattr(facade, "remove_staging_file", remove_staging_file)
     probe_path = None
     try:
-        with open_fn(
+        with open_staging_file(
                 directory=directory, prefix=".datacache-mode-", mode=0o666) as probe:
             probe_path = probe.name
             return stat.S_IMODE(os.fstat(probe.fileno()).st_mode) & 0o777
     finally:
         if probe_path is not None:
-            remove_fn(probe_path)
+            remove_staging_file(probe_path)
 
 
 def publish_staged_file(staged_path, full_path, mode=None):
@@ -116,13 +106,11 @@ def publish_staged_file(staged_path, full_path, mode=None):
     replacements preserve the existing regular file's access permissions. An
     explicit mode overrides both. Returns the mode applied.
     """
-    facade = _facade()
-    mode_fn = getattr(facade, "normal_creation_mode", normal_creation_mode)
     try:
         existing = os.stat(full_path)
     except FileNotFoundError:
         if mode is None:
-            mode = mode_fn(os.path.dirname(full_path) or ".")
+            mode = normal_creation_mode(os.path.dirname(full_path) or ".")
     else:
         if not stat.S_ISREG(existing.st_mode):
             raise FileValidationError(full_path, "expected a regular file")
@@ -153,27 +141,23 @@ def publish_file(staged_path, full_path, record=None):
     record : str or None, optional
         Optional JSON provenance sidecar text to write after publication.
     """
-    facade = _facade()
-    publish_staged_fn = getattr(facade, "_publish_staged_file", publish_staged_file)
-    open_fn = getattr(facade, "open_staging_file", open_staging_file)
-    remove_fn = getattr(facade, "remove_staging_file", remove_staging_file)
     try:
         provenance.remove(full_path)
     except OSError as error:
         logger.warning("Could not remove the provenance record for %s: %s", full_path, error)
-    mode = publish_staged_fn(staged_path, full_path)
+    mode = publish_staged_file(staged_path, full_path)
     if record is None:
         return
     staged_record = None
     try:
-        with open_fn(
+        with open_staging_file(
                 directory=os.path.dirname(full_path) or ".",
                 prefix=".datacache-provenance-") as output:
             staged_record = output.name
             output.write(record.encode("utf-8"))
-        publish_staged_fn(staged_record, provenance.sidecar_path(full_path), mode & 0o666)
+        publish_staged_file(staged_record, provenance.sidecar_path(full_path), mode & 0o666)
     except (OSError, ValueError) as error:
         logger.debug("Could not record provenance for %s: %s", full_path, error)
     finally:
         if staged_record is not None:
-            remove_fn(staged_record)
+            remove_staging_file(staged_record)

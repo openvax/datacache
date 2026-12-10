@@ -108,10 +108,10 @@ def test_invalid_retry_statuses(codes):
 ])
 def test_redirect_header_scope(location, keep):
     from requests import Request, Response
-    from datacache._header_session import HeaderSession
+    from datacache.streaming import header_session
 
     supplied = {"X-Client-Label": "original", "User-Agent": "custom-agent"}
-    with HeaderSession(supplied) as session:
+    with header_session(supplied) as session:
         session.trust_env = False
         previous = Response()
         previous.request = Request("GET", "https://source.example/start", headers=supplied).prepare()

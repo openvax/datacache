@@ -25,6 +25,7 @@ names, their hashes, and that a bundle holds exactly the files it should.
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import hashlib
+import json
 import logging
 import os
 from pathlib import Path
@@ -34,11 +35,11 @@ import stat
 from typing import Optional
 import unicodedata
 
-from ._filesystem import file_lock, open_regular, path_present, read_json, write_json
-from .download import normal_creation_mode
+from .filesystem import file_lock, open_regular, path_present, read_json, unique_json_keys, write_json
 from .inspection import FileInspection
 from .integrity import FileValidationError, validate_expectations, sha256_stream
 from .provenance import sidecar_path
+from .staging import normal_creation_mode
 
 FORMAT = 2
 MARKER = '.datacache-store.json'
@@ -552,3 +553,45 @@ def require_directory(path):
     """Raise FileValidationError unless path is a directory, not a link to one."""
     if not stat.S_ISDIR(Path(path).lstat().st_mode):
         raise FileValidationError(path, 'expected a directory, not a link')
+
+
+MAX_IDENTITY_BYTES = 64 * 1024
+MAX_IDENTITY_DEPTH = 64
+
+
+def _validate_identity_json(value, depth=0):
+    if depth > MAX_IDENTITY_DEPTH:
+        raise ValueError('source_identity exceeds 64 levels of nesting')
+    if type(value) is dict:
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise ValueError('source_identity object keys must be strings')
+            _validate_identity_json(item, depth + 1)
+    elif type(value) is list:
+        for item in value:
+            _validate_identity_json(item, depth + 1)
+    elif type(value) not in (str, int, float, bool, type(None)):
+        raise ValueError('source_identity must be a JSON value')
+
+
+def _canonical_identity(value):
+    _validate_identity_json(value)
+    encoded = json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False)
+    # ensure_ascii=True makes this both a character count and a byte count.
+    if len(encoded) > MAX_IDENTITY_BYTES:
+        raise ValueError('source_identity exceeds 64 KiB of canonical JSON')
+    return encoded
+
+
+def normalize_source_identity(value):
+    """Validate and detach a bounded JSON ``source_identity`` value."""
+    # Distinct Python keys (an astral character and its surrogate pair) can
+    # encode to the same JSON key. Reject collisions instead of losing fields.
+    return json.loads(_canonical_identity(value), object_pairs_hook=unique_json_keys)
+
+
+def source_identity_matches(recorded, requested):
+    """Compare source-identity declarations, distinguishing absence, null, booleans and numbers."""
+    if 'source_identity' not in recorded or 'source_identity' not in requested:
+        return ('source_identity' in recorded) == ('source_identity' in requested)
+    return _canonical_identity(recorded['source_identity']) == _canonical_identity(requested['source_identity'])

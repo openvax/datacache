@@ -9,18 +9,20 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from ._filesystem import open_regular, path_present, read_json, write_json
-from ._source_identity import normalize_source_identity, source_identity_matches
 from .bundle_store import (
     CHUNK_SIZE, INVALID_STORE_ERRORS, MANIFEST, BundleStore, check_expected, check_tree,
-    discard_private_directory, hash_file, local_file_identity, private_directory, user_key,
-    parent_directories, require_directory, validate_distinct_paths, validate_file_record,
+    discard_private_directory, hash_file, local_file_identity, normalize_source_identity,
+    parent_directories, private_directory, require_directory, source_identity_matches,
+    user_key, validate_distinct_paths, validate_file_record,
     validate_no_sidecar_collisions, validate_relative_name,
 )
-from .download import normal_creation_mode, validate_download_options, validate_size_within_limit
+from .download import validate_download_options
+from .filesystem import open_regular, path_present, read_json, write_json
 from .integrity import FileValidationError, validate_expectations, sha256_stream
 from . import provenance
 from .space import translate_enospc
+from .staging import normal_creation_mode
+from .streaming import validate_size_within_limit
 
 INPUTS = '.datacache-inputs.json'
 FORMAT = 1

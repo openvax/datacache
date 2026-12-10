@@ -150,7 +150,7 @@ def test_failed_manifest_publication_preserves_prior_receipt(registry, tmp_path,
     manifest = tmp_path / 'cache/manifest.json'
     before = manifest.read_bytes()
     source.write_bytes(b'new file')
-    import datacache._filesystem as filesystem
+    import datacache.filesystem as filesystem
     replace = filesystem.os.replace
     def fail_manifest(src, dest):
         if Path(dest) == manifest:
@@ -222,7 +222,7 @@ def test_download_resolves_dynamic_root_once(registry, tmp_path):
 
 
 def test_atomic_receipt_supports_platform_without_fchmod(tmp_path, monkeypatch):
-    import datacache._filesystem as filesystem
+    import datacache.filesystem as filesystem
     monkeypatch.delattr(filesystem.os, 'fchmod')
     path = tmp_path / 'manifest.json'
     filesystem.write_json(path, {'data': 'receipt'})

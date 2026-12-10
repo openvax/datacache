@@ -16,8 +16,8 @@ import pytest
 from datacache import (connect_if_correct_version, inspect_materialization,
                        materialize)
 from ._db_helpers import db_from_dataframe
-from datacache import _filesystem
-from datacache.database_helpers import _create_cached_db
+from datacache import filesystem
+from datacache.database_helpers import create_cached_db
 from datacache.database_table import DatabaseTable
 
 
@@ -40,7 +40,7 @@ def test_new_database_visible_only_after_complete_build(tmp_path, without_links,
         assert not dest.exists()
 
     table = DatabaseTable('records', [('value', 'INT')], rows)
-    with closing(_create_cached_db(dest, [table], overwrite=overwrite)) as connection:
+    with closing(create_cached_db(dest, [table], overwrite=overwrite)) as connection:
         assert connection.execute('SELECT * FROM records').fetchall() == [(42,)]
         assert connection.execute('PRAGMA integrity_check').fetchone() == ('ok',)
     assert list(tmp_path.iterdir()) == [dest]
@@ -60,7 +60,7 @@ def test_concurrent_creators_reuse_one_complete_database(tmp_path, without_links
             barrier.wait()
             yield (value,)
         table = DatabaseTable('records', [('value', 'INT')], rows)
-        with closing(_create_cached_db(path, [table])) as connection:
+        with closing(create_cached_db(path, [table])) as connection:
             return connection.execute('SELECT value FROM records').fetchone()[0]
 
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -85,7 +85,7 @@ def test_native_rename_never_clobbers_existing_entry(tmp_path, kind):
         dest.mkdir()
     before = dest.lstat()
     with pytest.raises(FileExistsError):
-        _filesystem._rename_noreplace(source, dest)
+        filesystem.rename_noreplace(source, dest)
     assert dest.lstat() == before
     assert source.read_bytes() == b'candidate'
 
@@ -95,7 +95,7 @@ def test_native_rename_rejects_nul_without_truncating_destination(tmp_path):
     source.write_bytes(b'candidate')
     dest = tmp_path / 'winner'
     with pytest.raises(ValueError, match='null'):
-        _filesystem._rename_noreplace(source, str(dest) + '\0ignored')
+        filesystem.rename_noreplace(source, str(dest) + '\0ignored')
     assert not dest.exists()
     assert source.read_bytes() == b'candidate'
 
@@ -167,7 +167,7 @@ def test_windows_unsupported_links_cannot_overwrite_a_winner(tmp_path, monkeypat
     dest = tmp_path / 'winner'
     dest.write_bytes(b'winner')
     with pytest.raises(FileExistsError):
-        _filesystem.publish_noclobber(source, dest)
+        filesystem.publish_noclobber(source, dest)
     assert source.read_bytes() == b'candidate'
     assert dest.read_bytes() == b'winner'
 
@@ -188,7 +188,7 @@ def test_other_windows_link_errors_do_not_trigger_fallback(tmp_path, monkeypatch
         raise AssertionError('must not try rename')
 
     monkeypatch.setattr(os, 'link', reject)
-    monkeypatch.setattr(_filesystem, '_rename_noreplace', forbidden)
+    monkeypatch.setattr(filesystem, 'rename_noreplace', forbidden)
     with pytest.raises(OSError) as error:
         db_from_dataframe(tmp_path / 'data.db', 'records', pd.DataFrame({'id': [1]}))
     assert error.value is failure
@@ -202,7 +202,7 @@ def test_other_link_errors_propagate_without_fallback(tmp_path, monkeypatch, cod
     def forbidden(*args):
         raise AssertionError('must not try rename')
     monkeypatch.setattr(os, 'link', reject)
-    monkeypatch.setattr(_filesystem, '_rename_noreplace', forbidden)
+    monkeypatch.setattr(filesystem, 'rename_noreplace', forbidden)
     with pytest.raises(OSError) as error:
         db_from_dataframe(tmp_path / 'data.db', 'records', pd.DataFrame({'id': [1]}))
     assert error.value.errno == code
@@ -213,7 +213,7 @@ def test_other_link_errors_propagate_without_fallback(tmp_path, monkeypatch, cod
 def test_no_atomic_primitive_reports_local_build_and_cleans_up(tmp_path, without_links, monkeypatch, code):
     def reject(*args):
         raise OSError(code, 'no exclusive rename')
-    monkeypatch.setattr(_filesystem, '_rename_noreplace', reject)
+    monkeypatch.setattr(filesystem, 'rename_noreplace', reject)
     with pytest.raises(OSError, match='local scratch.*materialize') as error:
         db_from_dataframe(tmp_path / 'data.db', 'records', pd.DataFrame({'id': [1]}))
     assert error.value.errno == errno.ENOTSUP
@@ -234,7 +234,7 @@ def test_local_build_publishes_portable_bundle_without_volume_links_or_exclusive
     volume = tmp_path / 'volume'
     volume.mkdir()
     real_link = os.link
-    real_rename = _filesystem._rename_noreplace
+    real_rename = filesystem.rename_noreplace
 
     def local_only(operation):
         def call(source, destination, *args, **kwargs):
@@ -244,7 +244,7 @@ def test_local_build_publishes_portable_bundle_without_volume_links_or_exclusive
         return call
 
     monkeypatch.setattr(os, 'link', local_only(real_link))
-    monkeypatch.setattr(_filesystem, '_rename_noreplace', local_only(real_rename))
+    monkeypatch.setattr(filesystem, 'rename_noreplace', local_only(real_rename))
     source = local / 'records.csv'
     source.write_text('id\n42\n')
     sources = {'records.csv': {'path': source, 'sha256': sha256(source.read_bytes()).hexdigest()}}

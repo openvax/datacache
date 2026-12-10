@@ -325,7 +325,7 @@ def test_rejection_keeps_its_cause_without_a_cached_copy(server, tmp_path):
     assert isinstance(raised.value.__cause__, ValueError)
 
 
-def test_timezone_free_fetch_time_is_utc(server, tmp_path, monkeypatch):
+def test_timezone_free_fetch_time_is_utc(server, tmp_path):
     path = fetch_file(server.url, destination=tmp_path / "listing.html", raw=True,
                       record_provenance=True)
     record_path = provenance.sidecar_path(path)
@@ -334,4 +334,8 @@ def test_timezone_free_fetch_time_is_utc(server, tmp_path, monkeypatch):
     record["fetched_at"] = two_hours_ago.replace(tzinfo=None).isoformat()
     with open(record_path, "w") as handle:
         json.dump(record, handle)
-    assert 7100 < download._age_seconds(path) < 7300
+    before = len(server.requests)
+    fetch_file(server.url, destination=path, raw=True, expire_after=timedelta(hours=3))
+    assert len(server.requests) == before
+    fetch_file(server.url, destination=path, raw=True, expire_after=timedelta(hours=1))
+    assert len(server.requests) == before + 1

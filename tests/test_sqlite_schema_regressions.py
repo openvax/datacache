@@ -60,7 +60,7 @@ def test_failed_full_text_rebuild_restores_search(full_text_database, monkeypatc
         def interrupt(*args, **kwargs):
             raise KeyboardInterrupt()
 
-        monkeypatch.setattr(Database, "_create_indices", interrupt)
+        monkeypatch.setattr(Database, "create_indices", interrupt)
         error = KeyboardInterrupt
     with pytest.raises(error):
         db_from_dataframe(path, "records", pd.DataFrame({"value": [1, 1]}),
@@ -107,8 +107,8 @@ def test_index_collision_checks_tables_views_and_partial_indexes(tmp_path):
             CREATE INDEX "odd table_index_quoted\"\"column_3" ON "odd table" ("quoted\"\"column")
                 WHERE "quoted\"\"column" > 0;
         ''')
-        db._create_index("odd table", ['quoted"column'])
-        db._create_index("odd table", ['quoted"column'])
+        db.create_index("odd table", ['quoted"column'])
+        db.create_index("odd table", ['quoted"column'])
         indexes = index_columns(db.connection, "odd table")
         assert len(indexes) == 2  # Original partial index plus a full index.
         assert set(indexes.values()) == {('quoted"column',)}
@@ -220,8 +220,8 @@ def test_database_create_creates_indexes_supplied_as_iterators():
             ("id",),
             ("id", "note"),
         }
-        # Direct _create_indices call with a one-shot iterator also creates the index.
-        db._create_indices("reads", iter([("note",)]))
+        # Direct create_indices call with a one-shot iterator also creates the index.
+        db.create_indices("reads", iter([("note",)]))
         assert ("note",) in set(index_columns(db.connection, "reads").values())
     finally:
         db.close()

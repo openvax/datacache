@@ -19,13 +19,13 @@ from os.path import lexists
 import sqlite3
 import stat
 
-from ._filesystem import publish_noclobber
 from .database import (
     METADATA_TABLE_NAME, Database, fold_identifier, require_integer,
     require_iterable_of, require_string, tables_exist,
 )
 from .database_table import DatabaseTable
-from .download import open_staging_file, remove_staging_file, normal_creation_mode
+from .filesystem import publish_noclobber
+from .staging import normal_creation_mode, open_staging_file, remove_staging_file
 
 
 logger = logging.getLogger(__name__)
@@ -194,28 +194,33 @@ def _replace_corrupt_database(db_path, tables, version=1, *, show_progress=False
             remove_staging_file(staged_path)
 
 
-def _create_cached_db(
+def create_cached_db(
         db_path,
         tables,
         version=1,
         *,
         overwrite=False,
         show_progress=False):
-    """
-    Either create or retrieve sqlite database.
+    """Create or reuse a versioned SQLite database from ``DatabaseTable`` specs.
 
     Parameters
-    --------
-    db_path : str
-        Path to sqlite3 database file
-
-    tables : iterable
-        datacache.DatabaseTable objects
-
+    ----------
+    db_path : str or os.PathLike
+        Path to the SQLite database file.
+    tables : iterable of DatabaseTable
+        Table specifications to create or verify.
     version : int, optional
-        Version acceptable as cached data.
+        Integer version acceptable as cached data. Default is ``1``.
+    overwrite : bool, optional
+        If ``True``, rebuild the database even if it already matches
+        ``version`` (or is corrupt). Default is ``False``.
+    show_progress : bool, optional
+        Display ``tqdm`` row-insertion progress bars. Default is ``False``.
 
-    Returns sqlite3 connection
+    Returns
+    -------
+    sqlite3.Connection
+        Open caller-owned connection.
     """
     db_path = os.fspath(db_path)
     require_string(db_path, "db_path")
@@ -419,7 +424,7 @@ def db_from_dataframes_with_absolute_path(
 def _build_database(db_path, dataframes, primary_keys, indices, overwrite, version, show_progress):
     """Build (or, after a race, reuse) a database once reuse was ruled out."""
     tables = build_tables(dataframes, primary_keys, indices)
-    return _create_cached_db(
+    return create_cached_db(
         db_path,
         tables=tables,
         version=version,
