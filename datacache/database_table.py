@@ -57,10 +57,16 @@ class DatabaseTable:
             primary_key=None,
             row_count=None):
         self.name = name
-        self.column_types = column_types
+        self.column_types = (
+            list(column_types) if hasattr(column_types, "__next__") else column_types
+        )
         self.make_rows = make_rows
-        self.indices = [] if indices is None else indices
-        self.nullable = set() if nullable is None else nullable
+        self.indices = (
+            [] if indices is None else (list(indices) if hasattr(indices, "__next__") else indices)
+        )
+        self.nullable = (
+            set() if nullable is None else (set(nullable) if hasattr(nullable, "__next__") else nullable)
+        )
         self.primary_key = primary_key
         self.row_count = row_count
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.41.1
+
+- Reserve all requested table names (and `_datacache_metadata`) before generating SQLite index names in `Database.create` so index allocation is independent of table insertion order and never collides with a table yet to be created (#168).
+- Require an actual recorded integer row in `_datacache_metadata` for `Database.has_version()` and `Database.version()`, so an empty metadata table never matches version `0` and fractional/non-integer/multi-row stored versions raise `ValueError` (#169).
+- Materialize iterable specifications in `require_iterable_of`, `DatabaseTable`, `Database.create`, `Database._create_table`, `Database._create_index`, and `Database._create_indices` so one-shot iterators for `indices`, `column_types`, `nullable`, or `tables` are never consumed by validation before DDL execution (#170).
+
 ## 1.41.0
 
 - Support optional HTTP request headers on `fetch_bytes`, including a custom User-Agent, and caller-selected HTTP retry status codes.
