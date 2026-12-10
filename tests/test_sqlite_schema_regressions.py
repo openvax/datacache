@@ -225,3 +225,36 @@ def test_database_create_creates_indexes_supplied_as_iterators():
         assert ("note",) in set(index_columns(db.connection, "reads").values())
     finally:
         db.close()
+
+
+def test_database_public_schema_methods_and_validation():
+    """Public Database schema methods validate inputs and build tables directly."""
+    db = Database(":memory:")
+    try:
+        db.create_table("items", [("id", "INT"), ("label", "TEXT")], primary="id", nullable=["label"])
+        db.fill_table("items", [(1, "alpha"), (2, None)])
+        db.create_index("items", ("label",))
+        db.write_version(7)
+        assert db.has_version() is True
+        assert db.version() == 7
+        assert db.connection.execute("SELECT id, label FROM items ORDER BY id").fetchall() == [
+            (1, "alpha"),
+            (2, None),
+        ]
+
+        with pytest.raises(TypeError, match="expected an integer"):
+            db.write_version(True)
+        with pytest.raises(TypeError, match="expected a string"):
+            db.create_table(123, [("id", "INT")])
+        with pytest.raises(TypeError, match="expected an iterable"):
+            db.create_table("bad", 42)
+        with pytest.raises(TypeError, match="expected items of type"):
+            db.create_table("bad", ["not_a_tuple"])
+        with pytest.raises(ValueError, match="does not exist"):
+            db.fill_table("missing", [(1,)])
+        with pytest.raises(TypeError, match="Rows must be tuples"):
+            db.fill_table("items", [[3, "bad"]])
+        with pytest.raises(ValueError, match="tuples with 2 values"):
+            db.fill_table("items", [(3, "ok"), (4,)])
+    finally:
+        db.close()
