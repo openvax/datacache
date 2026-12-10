@@ -13,7 +13,7 @@ import zipfile
 import pandas as pd
 import pytest
 
-from datacache import common, download, fetch_file
+from datacache import common, decompress, download, fetch_file, staging, streaming
 
 
 CONTENTS = b"complete contents\n"
@@ -35,7 +35,7 @@ def serve(monkeypatch, contents):
         output.write(contents)
         return len(contents)
 
-    monkeypatch.setattr(download, "_stream_to_file", stream)
+    monkeypatch.setattr(streaming, "stream_to_file", stream)
 
 
 def archive_bytes(extension):
@@ -194,7 +194,7 @@ def test_new_files_use_normal_creation_permissions(
                 fetch_file(url, destination=destination)
             else:
                 # pyensembl downloads GTF and FASTA files through this helper.
-                download._download_and_decompress_if_necessary(str(destination), url)
+                decompress.download_and_decompress_if_necessary(str(destination), url)
     finally:
         os.umask(previous_mask)
     assert destination.read_bytes() == expected
@@ -250,7 +250,7 @@ def test_csv_contents_remain_private_until_validated(
         return original_replace(source, target)
 
     monkeypatch.setattr(pd.DataFrame, "to_csv", checked_csv)
-    monkeypatch.setattr(download, "validate_file", checked_validate)
+    monkeypatch.setattr(decompress, "validate_file", checked_validate)
     monkeypatch.setattr(download.os, "replace", checked_replace)
     previous_mask = os.umask(0o022)
     try:
@@ -275,7 +275,7 @@ def test_csv_contents_remain_private_until_validated(
 def test_creation_mode_probe_never_contains_data(tmp_path, monkeypatch, output_source, failed, kind):
     url, expected = output_source(kind)
     destination = tmp_path / "data.csv"
-    original_open = download.open_staging_file
+    original_open = staging.open_staging_file
     original_fstat = os.fstat
     readers = []
     probe_fd = None
@@ -296,7 +296,9 @@ def test_creation_mode_probe_never_contains_data(tmp_path, monkeypatch, output_s
             raise OSError("injected mode-probe failure")
         return original_fstat(fd)
 
-    monkeypatch.setattr(download, "open_staging_file", observed_open)
+    monkeypatch.setattr(staging, "open_staging_file", observed_open)
+    monkeypatch.setattr(streaming, "open_staging_file", observed_open)
+    monkeypatch.setattr(decompress, "open_staging_file", observed_open)
     monkeypatch.setattr(download.os, "fstat", checked_fstat)
     try:
         if failed:
@@ -349,9 +351,9 @@ def test_permission_or_publication_failure_preserves_file_and_mode(
 def test_binary_staging_remains_private_until_validated(tmp_path, monkeypatch, output_source, kind, failed):
     url, expected = output_source(kind)
     destination = tmp_path / "data"
-    original_stream = download._stream_to_file
-    original_copy = download.copyfileobj
-    original_validate = download.validate_file
+    original_stream = streaming.stream_to_file
+    original_copy = decompress.copyfileobj
+    original_validate = decompress.validate_file
     original_replace = os.replace
     observations = []
 
@@ -387,9 +389,9 @@ def test_binary_staging_remains_private_until_validated(tmp_path, monkeypatch, o
         assert stat.S_IMODE(Path(source).stat().st_mode) == 0o644
         return original_replace(source, target)
 
-    monkeypatch.setattr(download, "_stream_to_file", checked_stream)
-    monkeypatch.setattr(download, "copyfileobj", checked_copy)
-    monkeypatch.setattr(download, "validate_file", checked_validate)
+    monkeypatch.setattr(streaming, "stream_to_file", checked_stream)
+    monkeypatch.setattr(decompress, "copyfileobj", checked_copy)
+    monkeypatch.setattr(decompress, "validate_file", checked_validate)
     monkeypatch.setattr(download.os, "replace", checked_replace)
     previous_mask = os.umask(0o022)
     try:
@@ -415,7 +417,7 @@ def test_staging_collisions_do_not_overwrite_unrelated_files(tmp_path, monkeypat
     collision = tmp_path / (".datacache-download-" + first.hex + ".tmp")
     collision.write_bytes(b"unrelated file")
     candidates = iter([first, second, UUID(int=3)])
-    monkeypatch.setattr(download, "uuid4", lambda: first if exhausted else next(candidates))
+    monkeypatch.setattr(staging, "uuid4", lambda: first if exhausted else next(candidates))
     serve(monkeypatch, CONTENTS)
     destination = tmp_path / "data"
     if exhausted:

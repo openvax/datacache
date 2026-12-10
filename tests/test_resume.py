@@ -12,7 +12,7 @@ import threading
 import pytest
 
 from datacache import Cache, FileValidationError, discard_partial, fetch_file, inspect_file
-from datacache.resume import _state_directory
+from datacache.resume import state_directory
 
 PAYLOAD = b'0123456789abcdef' * 8
 DIGEST = sha256(PAYLOAD).hexdigest()
@@ -101,7 +101,7 @@ def test_dropped_connection_resumes_and_records(server, tmp_path, expected_sha25
     assert [e[0] for e in events] == list(range(8, len(PAYLOAD) + 1, 8))
     assert dest.read_bytes() == PAYLOAD
     assert inspect_file(dest).recorded_sha256 == expected_sha256
-    assert not (_state_directory(dest) / 'partial').exists()
+    assert not (state_directory(dest) / 'partial').exists()
 
 
 @pytest.mark.parametrize('action', [
@@ -130,7 +130,7 @@ def test_interruption_preserves_private_partial_and_old_destination(server, tmp_
     with pytest.raises(KeyboardInterrupt):
         fetch(url, dest, force=True, progress_callback=callback, expected_sha256=expected_sha256)
     assert dest.read_bytes() == b'old'
-    partial = _state_directory(dest) / 'partial'
+    partial = state_directory(dest) / 'partial'
     assert partial.read_bytes() == PAYLOAD[:8]
     assert partial.stat().st_mode & 0o077 == 0
     fetch(url, dest, force=True, expected_sha256=expected_sha256)
@@ -156,7 +156,7 @@ def test_complete_partials_validate_or_restart_without_range(server, tmp_path, c
     url, requests = server()
     dest = tmp_path / 'data'
     interrupt(url, dest)
-    (_state_directory(dest) / 'partial').write_bytes(content)
+    (state_directory(dest) / 'partial').write_bytes(content)
     fetch(url, dest)
     assert len(requests) == (1 if content == PAYLOAD else 2)
     assert all('Range' not in request for request in requests)
@@ -170,7 +170,7 @@ def test_integrity_failure_never_replaces_old_file(server, tmp_path):
     with pytest.raises(FileValidationError, match='SHA-256'):
         fetch(url, dest, force=True)
     assert dest.read_bytes() == b'old'
-    assert (_state_directory(dest) / 'partial').stat().st_size == 0
+    assert (state_directory(dest) / 'partial').stat().st_size == 0
     assert len(requests) == 1
 
 
@@ -201,7 +201,7 @@ def test_unsafe_partial_is_rejected(server, tmp_path, kind):
     url, requests = server()
     dest = tmp_path / 'data'
     interrupt(url, dest)
-    partial = _state_directory(dest) / 'partial'
+    partial = state_directory(dest) / 'partial'
     partial.unlink()
     target = tmp_path / 'precious'
     target.write_bytes(b'precious')
@@ -264,19 +264,19 @@ def test_encoded_http_body_is_rejected(server, tmp_path, expected_sha256):
 
 
 def test_publication_failure_keeps_partial_private_and_reusable(server, tmp_path, monkeypatch):
-    from datacache import download
+    from datacache import resume as resume_mod
     url, requests = server()
     dest = tmp_path / 'data'
-    original = download.publish_file
+    original = resume_mod.publish_file
     def fail(*args, **kwargs):
         raise OSError('publication failure')
-    monkeypatch.setattr(download, 'publish_file', fail)
+    monkeypatch.setattr(resume_mod, 'publish_file', fail)
     with pytest.raises(OSError):
         fetch(url, dest)
-    partial = _state_directory(dest) / 'partial'
+    partial = state_directory(dest) / 'partial'
     assert partial.read_bytes() == PAYLOAD
     assert partial.stat().st_mode & 0o077 == 0
-    monkeypatch.setattr(download, 'publish_file', original)
+    monkeypatch.setattr(resume_mod, 'publish_file', original)
     fetch(url, dest)
     assert len(requests) == 1
     assert dest.read_bytes() == PAYLOAD
@@ -297,7 +297,7 @@ def test_server_exceeding_size_keeps_disk_usage_bounded(server, tmp_path):
     with pytest.raises(FileValidationError, match='exceeds'):
         fetch(url, dest)
     assert not dest.exists()
-    assert (_state_directory(dest) / 'partial').stat().st_size == 0
+    assert (state_directory(dest) / 'partial').stat().st_size == 0
 
 
 def test_callback_transport_error_is_not_retried(server, tmp_path):
@@ -403,7 +403,7 @@ def test_size_only_requires_strong_etag_before_reading_body(server, tmp_path, et
         fetch(url, dest, expected_sha256=None, force=True)
     assert dest.read_bytes() == b'old'
     assert len(requests) == 1
-    assert (_state_directory(dest) / 'partial').stat().st_size == 0
+    assert (state_directory(dest) / 'partial').stat().st_size == 0
 
 
 @pytest.mark.parametrize('status', [200, 206])
@@ -431,7 +431,7 @@ def test_size_only_missing_resumed_validator_restarts_then_rejects(server, tmp_p
     assert requests[1]['If-Range'] == '"v1"'
     assert 'Range' not in requests[2]
     assert dest.read_bytes() == b'old'
-    assert (_state_directory(dest) / 'partial').stat().st_size == 0
+    assert (state_directory(dest) / 'partial').stat().st_size == 0
 
 
 @pytest.mark.parametrize('validator', [
@@ -444,7 +444,7 @@ def test_size_only_unvalidated_saved_partial_restarts(server, tmp_path, validato
     url, requests = server()
     dest = tmp_path / 'data'
     interrupt(url, dest, expected_sha256=None)
-    state = _state_directory(dest)
+    state = state_directory(dest)
     metadata = json.loads((state / 'metadata.json').read_text())
     metadata['validator'] = validator
     (state / 'metadata.json').write_text(json.dumps(metadata))
@@ -460,7 +460,7 @@ def test_size_only_complete_partial_always_requests_fresh_bytes(server, tmp_path
     url, requests = server({}, {'etag': '"v2"', 'body': new})
     dest = tmp_path / 'data'
     interrupt(url, dest, expected_sha256=None)
-    (_state_directory(dest) / 'partial').write_bytes(content)
+    (state_directory(dest) / 'partial').write_bytes(content)
     fetch(url, dest, expected_sha256=None)
     assert len(requests) == 2
     assert 'Range' not in requests[1]
@@ -554,7 +554,7 @@ def test_auto_resume_downloads_in_full_when_the_server_cant_resume(server, tmp_p
         fetch(url, dest, expected_sha256=None)
     fetch(url, dest, expected_sha256=None, resume='auto')
     assert dest.read_bytes() == PAYLOAD
-    assert not (_state_directory(dest) / 'partial').exists()
+    assert not (state_directory(dest) / 'partial').exists()
 
 
 @pytest.mark.parametrize('options', [

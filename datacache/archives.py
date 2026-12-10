@@ -23,7 +23,7 @@ import tarfile
 from typing import Any
 from uuid import uuid4
 
-from ._filesystem import open_regular, read_json, write_json
+from .filesystem import open_regular, read_json, write_json
 from .bundle_store import (
     CHUNK_SIZE, INVALID_STORE_ERRORS, MANIFEST, BundleStore, check_tree, discard_private_directory,
     hash_file, list_tree, local_file_identity, private_directory, source_fingerprint,

@@ -13,7 +13,8 @@ import pytest
 
 from datacache import Cache, FileValidationError, fetch_file
 from datacache import download, provenance
-from datacache.resume import CannotResume, _state_directory
+from datacache import staging
+from datacache.resume import CannotResume, state_directory
 
 DECODED = b'compressed source data\n' * 200
 ENCODED = gzip.compress(DECODED, mtime=0)
@@ -253,7 +254,7 @@ def test_unwritable_old_receipt_cannot_misdescribe_new_encoded_bytes(server, tmp
     dest = tmp_path / 'source.rds'
     fetch_file(url, destination=dest, raw=True, record_provenance=True)
     receipt = Path(provenance.sidecar_path(dest))
-    original = download._publish_staged_file
+    original = staging.publish_staged_file
 
     def denied(*args, **kwargs):
         raise PermissionError('receipt is not writable')
@@ -264,7 +265,7 @@ def test_unwritable_old_receipt_cannot_misdescribe_new_encoded_bytes(server, tmp
         return original(source, target, *args, **kwargs)
 
     monkeypatch.setattr(provenance, 'remove', denied)
-    monkeypatch.setattr(download, '_publish_staged_file', publish)
+    monkeypatch.setattr(staging, 'publish_staged_file', publish)
     encoded_fetch(url, dest, force=True)
     assert dest.read_bytes() == ENCODED
     assert receipt.exists()
@@ -282,7 +283,7 @@ def test_encoded_resume_counts_encoded_offsets(server, tmp_path, digest):
     assert requests[1]['Range'] == 'bytes=24-'
     assert requests[1]['If-Range'] == '"source-v1"'
     assert dest.read_bytes() == ENCODED
-    assert not (_state_directory(dest) / 'partial').exists()
+    assert not (state_directory(dest) / 'partial').exists()
     assert json.loads(Path(provenance.sidecar_path(dest)).read_text())['http_representation'] == 'encoded'
 
 
@@ -317,7 +318,7 @@ def test_oversized_resume_metadata_discards_untrusted_partial(server, tmp_path):
 
     with pytest.raises(KeyboardInterrupt):
         encoded_fetch(url, dest, resume=True, progress_callback=interrupt)
-    (_state_directory(dest) / 'metadata.json').write_bytes(b' ' * (1024 * 1024 + 1))
+    (state_directory(dest) / 'metadata.json').write_bytes(b' ' * (1024 * 1024 + 1))
     encoded_fetch(url, dest, resume=True)
     assert 'Range' not in requests[1]
     assert dest.read_bytes() == ENCODED

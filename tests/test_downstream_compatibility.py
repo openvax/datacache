@@ -1,4 +1,4 @@
-"""Offline fixtures matching private/public call patterns in downstream packages."""
+"""Offline fixtures matching call patterns in downstream packages."""
 
 import gzip
 import io
@@ -6,7 +6,7 @@ import zipfile
 
 import pytest
 
-from datacache import Cache, build_local_filename, download
+from datacache import Cache, build_local_filename, decompress, download, streaming
 
 
 DATA = b">reference\nACGT\n"
@@ -37,12 +37,12 @@ def test_pyensembl_private_download_contract(tmp_path, monkeypatch, suffix, deco
     def stream(url, output, **kwargs):
         output.write(payload)
 
-    monkeypatch.setattr(download, "_stream_to_file", stream)
+    monkeypatch.setattr(streaming, "stream_to_file", stream)
     expected = DATA if decompress_on_download and not decoration else payload
     for previous in (None, b"previous artifact"):
         if previous is not None:
             destination.write_bytes(previous)
-        download._download_and_decompress_if_necessary(str(destination), url, timeout=3600)
+        decompress.download_and_decompress_if_necessary(str(destination), url, timeout=3600)
         assert destination.read_bytes() == expected
         assert list(tmp_path.iterdir()) == [destination]
 
@@ -51,24 +51,24 @@ def test_pyensembl_private_download_contract(tmp_path, monkeypatch, suffix, deco
 def test_private_helper_preserves_legacy_html_with_query_or_fragment(tmp_path, monkeypatch, url):
     payload = b"<table>original HTML</table>"
     destination = tmp_path / "table.csv"
-    monkeypatch.setattr(download, "_stream_to_file", lambda url, output, **kw: output.write(payload))
+    monkeypatch.setattr(streaming, "stream_to_file", lambda url, output, **kw: output.write(payload))
 
     def reject_parser(*args, **kwargs):
         pytest.fail("legacy query/fragment URL must retain HTML")
 
     monkeypatch.setattr(download.pd, "read_html", reject_parser)
-    download._download_and_decompress_if_necessary(str(destination), url)
+    decompress.download_and_decompress_if_necessary(str(destination), url)
     assert destination.read_bytes() == payload
 
 
-@pytest.mark.parametrize("decompress", [False, True])
-def test_private_helper_explicit_decompression_overrides_legacy_inference(tmp_path, monkeypatch, decompress):
+@pytest.mark.parametrize("decompress_flag", [False, True])
+def test_private_helper_explicit_decompression_overrides_legacy_inference(tmp_path, monkeypatch, decompress_flag):
     payload = gzip.compress(DATA)
     destination = tmp_path / "reference.gz_token_abc"
-    monkeypatch.setattr(download, "_stream_to_file", lambda url, output, **kw: output.write(payload))
-    download._download_and_decompress_if_necessary(
-        destination, "https://host/reference.gz?token=abc", decompress=decompress)
-    assert destination.read_bytes() == (DATA if decompress else payload)
+    monkeypatch.setattr(streaming, "stream_to_file", lambda url, output, **kw: output.write(payload))
+    decompress.download_and_decompress_if_necessary(
+        destination, "https://host/reference.gz?token=abc", decompress=decompress_flag)
+    assert destination.read_bytes() == (DATA if decompress_flag else payload)
 
 
 
@@ -85,7 +85,7 @@ def test_pepdata_download_endpoint_contract(tmp_path, monkeypatch, suffix, decom
         calls.append(url)
         output.write(archive)
 
-    monkeypatch.setattr(download, "_stream_to_file", stream)
+    monkeypatch.setattr(streaming, "stream_to_file", stream)
     cache = Cache("pepdata", cache_root=tmp_path)
     for force in (False, False, True):
         path = cache.fetch(url, filename="records.csv", decompress=decompress, force=force)
@@ -99,7 +99,7 @@ def test_pepdata_download_endpoint_contract(tmp_path, monkeypatch, suffix, decom
 def test_endpoint_default_retention_and_explicit_decompression(tmp_path, monkeypatch, suffix, template):
     url = "https://host/download" + template.format(suffix)
     archive = archive_bytes(suffix)
-    monkeypatch.setattr(download, "_stream_to_file", lambda url, output, **kw: output.write(archive))
+    monkeypatch.setattr(streaming, "stream_to_file", lambda url, output, **kw: output.write(archive))
     retained = download.fetch_file(url, cache_root=tmp_path)
     expanded = download.fetch_file(url, decompress=True, cache_root=tmp_path)
     assert retained != expanded

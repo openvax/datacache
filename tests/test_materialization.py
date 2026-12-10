@@ -17,7 +17,7 @@ import pytest
 
 from datacache import FileValidationError, inspect_bundle, inspect_materialization, materialize
 from datacache import bundle_store, download, materialization as module
-from datacache.resume import _state_directory
+from datacache.resume import state_directory
 
 pytestmark = pytest.mark.skipif(os.name != 'posix', reason='POSIX materialization locks')
 DATA = b'>chr1\nACGTACGT\n'
@@ -423,7 +423,7 @@ def test_interrupted_download_and_builder_retry_without_network(server, tmp_path
     with pytest.raises(KeyboardInterrupt):
         install(store, sources, outputs, download_options=options)
     owned = input_dir(store) / 'dna.fa.gz'
-    assert (_state_directory(owned) / 'partial').read_bytes() == COMPRESSED[:8]
+    assert (state_directory(owned) / 'partial').read_bytes() == COMPRESSED[:8]
     assert inspected(store, sources, outputs).status == 'missing'
     del options['progress_callback']
     def interrupted_build(inputs, targets):
@@ -434,7 +434,7 @@ def test_interrupted_download_and_builder_retry_without_network(server, tmp_path
         install(store, sources, outputs, builder=interrupted_build, download_options=options)
     assert requests[1]['Range'] == 'bytes=8-'
     assert owned.read_bytes() == COMPRESSED
-    assert not (_state_directory(owned) / 'partial').exists()
+    assert not (state_directory(owned) / 'partial').exists()
     monkeypatch.setattr(download, 'fetch_file', forbidden)
     assert install(store, sources, outputs, download_options=options)
     assert len(requests) == 2

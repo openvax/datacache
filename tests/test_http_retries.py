@@ -18,7 +18,7 @@ import requests
 from urllib3 import exceptions as urllib3_errors
 
 from datacache import Cache, FileValidationError, fetch_file
-from datacache import download, retries
+from datacache import decompress, download, retries, staging, streaming
 
 
 PAYLOAD = b"complete downloaded data\n"
@@ -129,7 +129,7 @@ def test_partial_stream_restarts_in_fresh_private_staging(http_server, tmp_path,
         responses.append(response)
         return response
 
-    monkeypatch.setattr(download, "open_staging_file", open_staging)
+    monkeypatch.setattr(streaming, "open_staging_file", open_staging)
     monkeypatch.setattr(download.requests, "get", get)
     fetch_file(server.url, destination=destination, force=True, chunk_size=8, timeout=2,
                expected_sha256=hashlib.sha256(PAYLOAD).hexdigest(),
@@ -347,7 +347,7 @@ def test_validation_transform_and_publication_are_not_retried(http_server, tmp_p
         def denied(*args, **kwargs):
             raise PermissionError("publication denied")
 
-        monkeypatch.setattr(download, "_publish_staged_file", denied)
+        monkeypatch.setattr(staging, "publish_staged_file", denied)
     with pytest.raises(error_type):
         fetch_file(url, destination=destination, force=True, **kwargs)
     assert destination.read_bytes() == b"previous verified artifact"
@@ -364,7 +364,7 @@ def test_non_http_transfers_are_not_retried(tmp_path, monkeypatch, waits, scheme
         attempts.append(1)
         raise requests.ConnectionError("non-HTTP failure")
 
-    monkeypatch.setattr(download, "_stream_to_file", stream)
+    monkeypatch.setattr(streaming, "stream_to_file", stream)
     with pytest.raises(requests.ConnectionError):
         fetch_file(scheme + "://host/file", destination=tmp_path / "data")
     assert len(attempts) == 1
@@ -383,7 +383,7 @@ def test_default_retries_reach_public_and_legacy_private_callers(http_server, tm
         Cache(cache_root=tmp_path).fetch(url, filename="file.gz")
     else:
         # Matches pyensembl.DownloadCache's call with no new flags.
-        download._download_and_decompress_if_necessary(str(destination), url, timeout=3600)
+        decompress.download_and_decompress_if_necessary(str(destination), url, timeout=3600)
     assert destination.read_bytes() == payload
     assert waits == [1]
     assert len(server.requests) == 2
@@ -397,7 +397,7 @@ def test_retry_configuration_reaches_wrappers(http_server, tmp_path, waits, api)
         if api == "cache":
             Cache(cache_root=tmp_path).fetch(server.url, filename="file", **options)
         else:
-            download._download_and_decompress_if_necessary(tmp_path / "file", server.url, **options)
+            decompress.download_and_decompress_if_necessary(tmp_path / "file", server.url, **options)
     assert len(server.requests) == 2
     assert waits == []
 

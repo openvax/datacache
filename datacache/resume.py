@@ -7,17 +7,20 @@ import logging
 import os
 from pathlib import Path
 import re
+from shutil import copyfileobj
 import stat
 import time
 from urllib.parse import urlsplit
 
-from ._filesystem import file_lock, open_regular, path_present, read_json, write_json
 from .common import USER_AGENT
+from .filesystem import file_lock, open_regular, path_present, read_json, write_json
 from .integrity import FileValidationError, validate_expectations, validate_file
 from .offline import require_online
 from .progress import Progress
 from .retries import error_description, is_retryable_http_error, retry_delay
 from .space import InsufficientSpaceError, free_disk_bytes, is_enospc, translate_enospc
+from .staging import open_staging_file, publish_file, remove_staging_file
+from .streaming import http_chunks
 
 logger = logging.getLogger(__name__)
 
@@ -61,14 +64,15 @@ def validate_resume(download_url, expected_sha256, expected_size):
         raise NotImplementedError('Resumable downloads require a POSIX local filesystem')
 
 
-def _state_directory(destination):
+def state_directory(destination):
+    """Return the per-user private resume state directory path for ``destination``."""
     destination = Path(destination)
     key = hashlib.sha256(os.fsencode(destination.name)).hexdigest()[:32]
     return destination.parent / ('.datacache-resume-%d-%s' % (os.getuid(), key))
 
 
 def _prepare_directory(destination):
-    directory = _state_directory(destination)
+    directory = state_directory(destination)
     directory.mkdir(mode=0o700, exist_ok=True)
     info = directory.lstat()
     if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
@@ -132,7 +136,7 @@ def inspect_partial_bytes(
     """
     if os.name != 'posix' or expected_size is None:
         return 0
-    directory = _state_directory(destination)
+    directory = state_directory(destination)
     try:
         dir_info = directory.lstat()
     except OSError:
@@ -196,7 +200,7 @@ def discard_partial(destination):
     """
     if os.name != 'posix':
         raise NotImplementedError('Resumable downloads require a POSIX local filesystem')
-    directory = _state_directory(destination)
+    directory = state_directory(destination)
     if not path_present(directory):
         return
     directory = _prepare_directory(destination)
@@ -321,7 +325,6 @@ class _ResumeSession:
 def _stream_resume_attempt(session, output, offset, report):
     """Perform one resumable HTTP attempt (allowing one protocol restart)."""
     import requests
-    from . import download
 
     # One protocol restart per attempt, independent of retries.
     for restart in range(2):
@@ -371,7 +374,7 @@ def _stream_resume_attempt(session, output, offset, report):
             session.metadata['validator'] = current_validator
             session.metadata['content_encoding'] = encoding
             write_json(session.metadata_path, session.metadata)
-            for chunk in download.http_chunks(response, session.chunk_size, session.http_representation):
+            for chunk in http_chunks(response, session.chunk_size, session.http_representation):
                 if not chunk:
                     continue
                 if output.tell() + len(chunk) > session.expected_size:
@@ -392,25 +395,25 @@ def _stream_resume_attempt(session, output, offset, report):
 
 def _publish_resumed_partial(session):
     """Copy a validated private partial into sibling staging, publish it, and clean state."""
-    from . import download, provenance
+    from . import provenance
 
     # Keep the resumable inode private even if publication fails after chmod.
     # Copy into ordinary sibling staging; never expose persistent partials.
     with translate_enospc(session.destination, needed_bytes=session.expected_size):
         staged = None
         try:
-            with download.open_staging_file(directory=Path(session.destination).parent) as handle:
+            with open_staging_file(directory=Path(session.destination).parent) as handle:
                 staged = handle.name
                 with session.partial.open('rb') as source:
-                    download.copyfileobj(source, handle)
+                    copyfileobj(source, handle)
             record = (provenance.describe(session.download_url, os.stat(staged), session.expected_sha256,
                                           transport=session.metadata.get('validator'),
                                           http_representation=session.http_representation)
                       if session.record_provenance else None)
-            download.publish_file(staged, session.destination, record)
+            publish_file(staged, session.destination, record)
         finally:
             if staged is not None:
-                download.remove_staging_file(staged)
+                remove_staging_file(staged)
     session.partial.unlink()
     session.metadata_path.unlink(missing_ok=True)
 

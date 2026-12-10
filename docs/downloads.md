@@ -493,13 +493,10 @@ integrity expectations starts a new transfer.
 
 ## Downstream compatibility
 
-The private `_download_and_decompress_if_necessary` entry point, used by
-pyensembl, retains its pre-1.8 literal-URL format inference when transform flags
-are omitted. In particular, query/fragment-bearing archive URLs retain the
-same bytes under pyensembl's existing cache keys. Explicit transform flags and
-the public `fetch_file` API retain the parsed-URL behavior documented above.
-Existing pyensembl calls through this entry point receive the same default
-[retry policy](#transient-http-failures) without changes to downstream code.
+`datacache.decompress.download_and_decompress_if_necessary` retains its
+literal-URL format inference when transform flags are omitted (explicit
+transform flags and the public `fetch_file` API use the parsed-URL behavior
+documented above) and uses the same default [retry policy](#transient-http-failures).
 
 The IEDB download endpoints used by pepdata continue to decompress archives
 named at the end of the URL query into the requested CSV filenames.

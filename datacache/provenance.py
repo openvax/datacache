@@ -26,7 +26,7 @@ import os
 import re
 from urllib.parse import urlsplit, urlunsplit
 
-from ._filesystem import read_json
+from .filesystem import read_json
 
 SUFFIX = ".datacache.json"
 FORMAT = 1

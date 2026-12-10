@@ -16,12 +16,16 @@ import gzip
 import logging
 import os
 from shutil import copyfileobj
-import sys
 import zipfile
 
 from . import provenance
-from ._staging import open_staging_file, publish_file, remove_staging_file
-from ._streaming import (
+from .common import source_suffix
+from .integrity import FileValidationError, run_validator, validate_file
+from .progress import Progress, should_show_progress
+from .retries import DEFAULT_MAX_RETRIES, DEFAULT_RETRY_BACKOFF, DEFAULT_RETRY_MAX_DELAY
+from .space import InsufficientSpaceError, free_disk_bytes, is_enospc
+from .staging import open_staging_file, publish_file, remove_staging_file
+from .streaming import (
     DEFAULT_CHUNK_SIZE,
     EmptyResponse,
     LimitedWriter,
@@ -29,27 +33,16 @@ from ._streaming import (
     download_to_temp_file,
     refuse_if_over,
 )
-from .common import source_suffix
-from .integrity import FileValidationError, run_validator, validate_file
-from .progress import Progress, should_show_progress
-from .retries import DEFAULT_MAX_RETRIES, DEFAULT_RETRY_BACKOFF, DEFAULT_RETRY_MAX_DELAY
-from .space import InsufficientSpaceError, free_disk_bytes, is_enospc
 
 logger = logging.getLogger("datacache.download")
 
 
-def _facade():
-    return sys.modules.get("datacache.download")
-
-
 def copy_with_progress(source, destination, show_progress, total=None, max_bytes=None):
     """Stream ``source`` into ``destination``, optionally reporting progress and enforcing ``max_bytes``."""
-    facade = _facade()
-    copy_fn = getattr(facade, "copyfileobj", copyfileobj)
     if max_bytes is not None:
         destination = LimitedWriter(destination, max_bytes)
     if not should_show_progress(show_progress):
-        return copy_fn(source, destination)
+        return copyfileobj(source, destination)
     with Progress(show_progress, "Decompressing", total) as progress:
         completed = 0
         while True:
@@ -113,8 +106,7 @@ def download_and_decompress_if_necessary(
     Download, transform and validate in sibling staging files, then publish
     with one atomic replace. Expectations always describe installed bytes.
 
-    Unspecified transform flags retain the pre-1.8 literal-URL heuristics for
-    downstream callers (including pyensembl) using this private entry point.
+    Unspecified transform flags retain literal-URL heuristics when omitted.
     Explicit flags use the parsed URL format, including download endpoints.
     explicit_output=False marks an inferred cache key, which no archive member
     can match, so installing the largest ZIP member is not reported as a guess.
@@ -123,16 +115,6 @@ def download_and_decompress_if_necessary(
     An empty download or installed file is rejected unless allow_empty is true
     or expected_size is 0; empty HTTP responses are retried first.
     """
-    facade = _facade()
-    download_temp_fn = getattr(facade, "_download_to_temp_file", download_to_temp_file)
-    choose_fn = getattr(facade, "_choose_zip_member", choose_zip_member)
-    copy_progress_fn = getattr(facade, "_copy_with_progress", copy_with_progress)
-    open_fn = getattr(facade, "open_staging_file", open_staging_file)
-    remove_fn = getattr(facade, "remove_staging_file", remove_staging_file)
-    validate_fn = getattr(facade, "validate_file", validate_file)
-    publish_fn = getattr(facade, "publish_file", publish_file)
-    run_validator_fn = getattr(facade, "run_validator", run_validator)
-
     logger.info("Downloading %s to %s", download_url, full_path)
     full_path = os.fspath(full_path)
     filename = os.path.basename(full_path)
@@ -154,7 +136,7 @@ def download_and_decompress_if_necessary(
     # expected_size=0 states that an empty file is the right result.
     reject_empty = not allow_empty and expected_size != 0
     try:
-        tmp_path = download_temp_fn(
+        tmp_path = download_to_temp_file(
             download_url=download_url,
             timeout=timeout,
             base_name=".datacache-download-",
@@ -181,7 +163,7 @@ def download_and_decompress_if_necessary(
     try:
         try:
             if unzip or gunzip or html:
-                with open_fn(directory=out_dir, prefix=".datacache-install-") as tmp:
+                with open_staging_file(directory=out_dir, prefix=".datacache-install-") as tmp:
                     staged_path = tmp.name
                 if unzip:
                     with zipfile.ZipFile(tmp_path) as z:
@@ -189,15 +171,15 @@ def download_and_decompress_if_necessary(
                         if not infos:
                             raise ValueError("Empty zip archive")
                         # Never extract stored paths: stream one member's contents.
-                        chosen = choose_fn(infos, filename, warn=explicit_output is not False)
+                        chosen = choose_zip_member(infos, filename, warn=explicit_output is not False)
                         if needed_bytes is None and chosen.file_size is not None:
                             needed_bytes = chosen.file_size
                         refuse_if_over(chosen.file_size, max_bytes)
                         with z.open(chosen) as src, open(staged_path, "wb") as dst:
-                            copy_progress_fn(src, dst, show_progress, chosen.file_size, max_bytes)
+                            copy_with_progress(src, dst, show_progress, chosen.file_size, max_bytes)
                 elif gunzip:
                     with gzip.GzipFile(tmp_path) as src, open(staged_path, "wb") as dst:
-                        copy_progress_fn(src, dst, show_progress, max_bytes=max_bytes)
+                        copy_with_progress(src, dst, show_progress, max_bytes=max_bytes)
                 else:
                     import pandas as pd
                     df = pd.read_html(tmp_path, header=0)[0]
@@ -206,12 +188,12 @@ def download_and_decompress_if_necessary(
                     raise FileValidationError(full_path, "installed file is empty; pass allow_empty=True if an empty file is expected")
             try:
                 if should_show_progress(show_progress):
-                    validate_fn(staged_path, expected_sha256, expected_size, show_progress=show_progress)
+                    validate_file(staged_path, expected_sha256, expected_size, show_progress=show_progress)
                 else:
-                    validate_fn(staged_path, expected_sha256, expected_size)
+                    validate_file(staged_path, expected_sha256, expected_size)
             except FileValidationError as error:
                 raise FileValidationError(full_path, "downloaded file " + error.reason) from error
-            run_validator_fn(validator, staged_path, full_path, "downloaded file")
+            run_validator(validator, staged_path, full_path, "downloaded file")
             record = None
             if record_provenance:
                 # Describe the private staged bytes, not whatever is at full_path
@@ -228,14 +210,14 @@ def download_and_decompress_if_necessary(
                     needed_bytes = os.path.getsize(staged_path)
                 except OSError:
                     pass
-            publish_fn(staged_path, full_path, record)
+            publish_file(staged_path, full_path, record)
         except MaxBytesExceeded as error:
             # Only decompression writes here; the download was limited above.
             raise FileValidationError(full_path, "decompressed file has %s" % error) from error
         finally:
             if staged_path != tmp_path:
-                remove_fn(staged_path)
-            remove_fn(tmp_path)
+                remove_staging_file(staged_path)
+            remove_staging_file(tmp_path)
     except OSError as error:
         if is_enospc(error) and not isinstance(error, InsufficientSpaceError):
             raise InsufficientSpaceError(

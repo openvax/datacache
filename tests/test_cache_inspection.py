@@ -13,7 +13,7 @@ import pytest
 
 from datacache import (
     Cache, FileValidationError, common, download, expected_path, fetch_file,
-    inspect_file, inspect_files,
+    inspect_file, inspect_files, streaming,
 )
 
 
@@ -50,7 +50,7 @@ def read_only(monkeypatch):
         patch.setattr(os, "open", guarded_os_open)
         for operation in ("mkdir", "makedirs", "remove", "unlink", "rename", "replace", "chmod", "rmdir"):
             patch.setattr(os, operation, reject)
-        patch.setattr(download, "_stream_to_file", reject)
+        patch.setattr(streaming, "stream_to_file", reject)
         patch.setattr(download.requests, "get", reject)
         patch.setattr(urllib.request, "urlopen", reject)
         yield

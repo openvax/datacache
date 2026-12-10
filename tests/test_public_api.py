@@ -112,8 +112,8 @@ def test_monkeypatching_a_public_name_is_undone(monkeypatch):
     assert datacache.get_cache_root is datacache.common.get_cache_root
 
 
-def test_no_cross_module_private_imports():
-    """No datacache module imports or accesses another datacache module's private ``_name``."""
+def test_no_private_modules_or_cross_module_private_imports():
+    """No private ``_*.py`` modules, cross-module private imports, or ``as _...`` aliases."""
     package_dir = Path(datacache.__file__).parent
     sibling_modules = {p.stem for p in package_dir.glob("*.py")}
     violations = []
@@ -122,6 +122,8 @@ def test_no_cross_module_private_imports():
         return name.startswith("_") and not (name.startswith("__") and name.endswith("__"))
 
     for path in sorted(package_dir.glob("*.py")):
+        if is_private(path.stem):
+            violations.append("%s: private module filename (use a public module name)" % path.name)
         tree = ast.parse(path.read_text(), filename=str(path))
         imported_modules = {}
         for node in ast.walk(tree):
@@ -130,16 +132,27 @@ def test_no_cross_module_private_imports():
                 is_internal = node.level > 0 or mod == "datacache" or mod.startswith("datacache.")
                 if not is_internal:
                     continue
+                if any(is_private(part) for part in mod.split(".") if part):
+                    violations.append(
+                        "%s:%d: imports from private module %s%s"
+                        % (path.name, node.lineno, "." * node.level, mod))
                 for alias in node.names:
                     if is_private(alias.name):
                         violations.append(
                             "%s:%d: imports private %s from %s%s"
                             % (path.name, node.lineno, alias.name, "." * node.level, mod))
+                    elif alias.asname and is_private(alias.asname):
+                        violations.append(
+                            "%s:%d: re-aliases %s as private %s from %s%s"
+                            % (path.name, node.lineno, alias.name, alias.asname, "." * node.level, mod))
                     elif node.module is None and alias.name in sibling_modules:
                         imported_modules[alias.asname or alias.name] = alias.name
             elif isinstance(node, ast.Import):
                 for alias in node.names:
                     if alias.name.startswith("datacache."):
+                        if any(is_private(part) for part in alias.name.split(".")):
+                            violations.append(
+                                "%s:%d: imports private module %s" % (path.name, node.lineno, alias.name))
                         imported_modules[alias.asname or alias.name] = alias.name
         for node in ast.walk(tree):
             if (isinstance(node, ast.Attribute) and is_private(node.attr)
@@ -148,4 +161,4 @@ def test_no_cross_module_private_imports():
                     "%s:%d: accesses private attribute %s.%s"
                     % (path.name, node.lineno, node.value.id, node.attr))
 
-    assert not violations, "Cross-module private references found:\n" + "\n".join(violations)
+    assert not violations, "Private module/cross-module references found:\n" + "\n".join(violations)

@@ -208,7 +208,7 @@ def find_bundle_stores(root):
 def scan_stores(root):
     """Inspect all datacache BundleStores under ``root`` without modifying disk."""
     from .bundle_store import MARKER, list_bundles
-    from ._filesystem import read_json
+    from .filesystem import read_json
 
     records = []
     for store_dir in find_bundle_stores(root):

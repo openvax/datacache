@@ -20,11 +20,8 @@ These use local file:// URLs so they don't depend on the network.
 import os
 from tempfile import NamedTemporaryFile, mkdtemp
 
-from datacache.download import (
-    _stream_to_file,
-    _download_to_temp_file,
-    _download_and_decompress_if_necessary,
-)
+from datacache.decompress import download_and_decompress_if_necessary
+from datacache.streaming import download_to_temp_file, stream_to_file
 
 
 def _make_temp_file(contents=b""):
@@ -46,7 +43,7 @@ def test_stream_to_file_writes_all_bytes_and_reports_progress():
     progress = []
     try:
         with open(dst_path, "wb") as dst:
-            total = _stream_to_file(
+            total = stream_to_file(
                 _file_url(src_path),
                 dst,
                 chunk_size=4096,
@@ -72,7 +69,7 @@ def test_download_to_temp_file_streams_local_file():
     src_path = _make_temp_file(contents)
     tmp_path = None
     try:
-        tmp_path = _download_to_temp_file(_file_url(src_path))
+        tmp_path = download_to_temp_file(_file_url(src_path))
         with open(tmp_path, "rb") as f:
             assert f.read() == contents
     finally:
@@ -88,7 +85,7 @@ def test_download_and_decompress_threads_progress_callback():
     out_path = os.path.join(out_dir, "out.bin")
     progress = []
     try:
-        _download_and_decompress_if_necessary(
+        download_and_decompress_if_necessary(
             full_path=out_path,
             download_url=_file_url(src_path),
             chunk_size=100,

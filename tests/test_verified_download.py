@@ -17,7 +17,7 @@ import pytest
 import requests
 
 from datacache import FileValidationError, fetch_file, validate_file
-from datacache import common, download
+from datacache import common, decompress, download, staging, streaming
 
 
 PAYLOAD = b"the complete installed bytes\n" * 100
@@ -80,7 +80,9 @@ def test_explicit_destination_and_verified_offline_reuse(source, tmp_path, monke
             readonly.setattr(builtins, "open", read_only_open)
             for operation in ("makedirs", "mkdir", "replace", "remove"):
                 readonly.setattr(download.os, operation, reject_mutation)
-            readonly.setattr(download, "open_staging_file", reject_mutation)
+            readonly.setattr(staging, "open_staging_file", reject_mutation)
+            readonly.setattr(streaming, "open_staging_file", reject_mutation)
+            readonly.setattr(decompress, "open_staging_file", reject_mutation)
             assert fetch_file(
                 "https://unavailable.invalid/file", destination=destination,
                 expected_sha256=sha256(PAYLOAD), expected_size=len(PAYLOAD),
@@ -198,7 +200,7 @@ def test_failed_download_preserves_destination_and_cleans_staging(
             stream.write(b"partial transfer")
             raise expected_error("injected failure")
 
-        monkeypatch.setattr(download, "_stream_to_file", interrupted)
+        monkeypatch.setattr(streaming, "stream_to_file", interrupted)
     elif failure == "callback":
         def interrupted_callback(*args):
             raise RuntimeError("progress failed")
@@ -265,7 +267,9 @@ def test_staging_uses_destination_filesystem(source, tmp_path, monkeypatch, comp
         assert Path(src).read_bytes() == PAYLOAD
         real_replace(src, dst)
 
-    monkeypatch.setattr(download, "open_staging_file", checked_temp)
+    monkeypatch.setattr(staging, "open_staging_file", checked_temp)
+    monkeypatch.setattr(streaming, "open_staging_file", checked_temp)
+    monkeypatch.setattr(decompress, "open_staging_file", checked_temp)
     monkeypatch.setattr(download.os, "replace", checked_replace)
     fetch_file(source.as_uri(), destination=destination, expected_sha256=sha256(PAYLOAD))
     # Download, optional decompression, and an empty creation-mode probe.
@@ -289,7 +293,7 @@ def test_simultaneous_fetches_publish_only_complete_files(
     started = threading.Barrier(3, timeout=10)
     release = threading.Event()
     ready_to_publish = threading.Barrier(2, timeout=10)
-    real_stream = download._stream_to_file
+    real_stream = streaming.stream_to_file
     real_replace = os.replace
     staging_paths = []
 
@@ -309,7 +313,7 @@ def test_simultaneous_fetches_publish_only_complete_files(
         real_replace(src, dst)
         assert Path(dst).read_bytes() == PAYLOAD
 
-    monkeypatch.setattr(download, "_stream_to_file", paused_stream)
+    monkeypatch.setattr(streaming, "stream_to_file", paused_stream)
     monkeypatch.setattr(download.os, "replace", checked_replace)
     with ThreadPoolExecutor(max_workers=2) as executor:
         futures = [executor.submit(

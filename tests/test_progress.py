@@ -14,7 +14,7 @@ import pytest
 import requests
 import tqdm.auto
 
-from datacache import Cache, download, fetch_file
+from datacache import Cache, download, fetch_file, streaming
 from ._db_helpers import db_from_dataframe
 
 
@@ -88,7 +88,7 @@ def test_each_retry_gets_fresh_progress_even_with_larger_first_chunk(tmp_path, b
         progress_callback(8, 8)
         return 8
 
-    monkeypatch.setattr(download, "_stream_to_file", stream)
+    monkeypatch.setattr(streaming, "stream_to_file", stream)
     destination = tmp_path / "data"
     fetch_file("https://host/file", destination=destination, show_progress=True, retry_backoff=0)
     assert destination.read_bytes() == b"complete"

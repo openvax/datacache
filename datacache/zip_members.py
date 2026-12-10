@@ -12,7 +12,7 @@ from uuid import uuid4
 import zipfile
 import zlib
 
-from ._filesystem import read_json, write_json
+from .filesystem import read_json, write_json
 from .bundle_store import (
     BundleStore,
     CHUNK_SIZE,

@@ -16,7 +16,7 @@ from datacache import (
     db_from_dataframes_with_absolute_path,
     fetch_and_transform, fetch_file,
 )
-from datacache import database_helpers, download
+from datacache import database_helpers, decompress, download, streaming
 from datacache import common
 from ._db_helpers import db_from_dataframe
 
@@ -48,7 +48,8 @@ def test_legacy_database_reuse_is_read_only_and_keeps_schema(tmp_path, monkeypat
         with monkeypatch.context() as guard:
             guard.setattr(database_helpers, "build_tables", reject)
             guard.setattr(os, "makedirs", reject)
-            guard.setattr(download, "_download_to_temp_file", reject)
+            guard.setattr(decompress, "download_to_temp_file", reject)
+            guard.setattr(streaming, "download_to_temp_file", reject)
             if api == "dataframe":
                 connection = db_from_dataframe(path, "records", None, primary_key="sample id", version=7)
             elif api == "absolute":
@@ -88,7 +89,8 @@ def test_released_download_keys_and_private_files_are_reused(tmp_path, monkeypat
     path.write_bytes(b"old installed bytes")
     path.chmod(0o600)
     before = path.stat()
-    monkeypatch.setattr(download, "_download_to_temp_file", reject)
+    monkeypatch.setattr(decompress, "download_to_temp_file", reject)
+    monkeypatch.setattr(streaming, "download_to_temp_file", reject)
     monkeypatch.setattr(os, "chmod", reject)
     assert fetch_file(case["url"], decompress=case["decompress"], cache_root=tmp_path) == str(path)
     assert path.read_bytes() == b"old installed bytes"
@@ -130,7 +132,8 @@ def test_transform_reuses_misplaced_legacy_source_without_moving_it(tmp_path, mo
         current = tmp_path / "project" / "source.txt"
         current.parent.mkdir()
         current.write_text("new source")
-    monkeypatch.setattr(download, "_download_to_temp_file", reject)
+    monkeypatch.setattr(decompress, "download_to_temp_file", reject)
+    monkeypatch.setattr(streaming, "download_to_temp_file", reject)
 
     def transform(source_path, output_path):
         text = Path(source_path).read_text()
