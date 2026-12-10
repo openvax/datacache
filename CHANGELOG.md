@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.42.1
+
+- Synchronize `AGENTS.md` and `CLAUDE.md` (`@AGENTS.md` pointer) with OpenVax ecosystem standards (Python 3.11+, NumPy 2+, Pandas 3+, `datacache`/`mhcgnomes` reuse, pre-LLM code/testing conventions, living Technical Report and preprint snapshot policy).
+
 ## 1.42.0
 
 - Promote `Database` schema-building operations (`create_table`, `fill_table`, `create_index`, `create_indices`, `write_version`) and `database_helpers.create_cached_db` to documented public methods/functions, and remove the redundant `Database._commit` wrapper.
