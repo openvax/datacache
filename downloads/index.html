@@ -1722,13 +1722,10 @@ setting shared file permissions. No credentials or raw signed URLs are stored in
 the private metadata; a URL hash identifies the source. Changing the URL or
 integrity expectations starts a new transfer.</p>
 <h2 id="downstream-compatibility">Downstream compatibility<a class="headerlink" href="#downstream-compatibility" title="Permanent link">&para;</a></h2>
-<p>The private <code>_download_and_decompress_if_necessary</code> entry point, used by
-pyensembl, retains its pre-1.8 literal-URL format inference when transform flags
-are omitted. In particular, query/fragment-bearing archive URLs retain the
-same bytes under pyensembl's existing cache keys. Explicit transform flags and
-the public <code>fetch_file</code> API retain the parsed-URL behavior documented above.
-Existing pyensembl calls through this entry point receive the same default
-<a href="#transient-http-failures">retry policy</a> without changes to downstream code.</p>
+<p><code>datacache.decompress.download_and_decompress_if_necessary</code> retains its
+literal-URL format inference when transform flags are omitted (explicit
+transform flags and the public <code>fetch_file</code> API use the parsed-URL behavior
+documented above) and uses the same default <a href="#transient-http-failures">retry policy</a>.</p>
 <p>The IEDB download endpoints used by pepdata continue to decompress archives
 named at the end of the URL query into the requested CSV filenames.
 New integrations should use the public download and inspection APIs.</p>

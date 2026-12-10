@@ -1280,10 +1280,7 @@ download, transform, inspection, CSV, and database APIs together.</p>
 <li><strong>pyensembl:</strong> keeps its fixed paths and derived SQLite/FASTA indexes while
   using <code>fetch_file</code>; <code>record_provenance=True</code> and <code>inspect_file</code> show where
   files came from. Bundles are optional for references with trustworthy
-  multi-file metadata. Existing calls to the private
-  <code>_download_and_decompress_if_necessary</code> keep their legacy literal-URL
-  inference when no transform flags are passed (explicit flags use the public
-  parsed-URL rules), with the current permissions and retry behavior.</li>
+  multi-file metadata.</li>
 </ul>
 
 
