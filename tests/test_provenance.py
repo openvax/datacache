@@ -360,3 +360,61 @@ def test_delete_url_removes_records(source, tmp_path):
 def test_record_provenance_must_be_a_boolean(source, tmp_path):
     with pytest.raises(ValueError, match="record_provenance"):
         fetch(source, tmp_path / "data.csv", record_provenance="yes")
+
+
+@pytest.mark.parametrize("record", [True, False])
+def test_delete_old_url_preserves_replacement(source, tmp_path, record):
+    cache = Cache(cache_root=tmp_path / "cache")
+    other = tmp_path / "other.csv"
+    other.write_bytes(b"replacement")
+    path = Path(cache.fetch(source.as_uri(), filename="same.csv"))
+    cache.fetch(other.as_uri(), filename="same.csv", force=True, record_provenance=record)
+    cache.delete_url(source.as_uri())
+    assert path.read_bytes() == b"replacement"
+    assert os.path.exists(provenance.sidecar_path(str(path))) == record
+    cache.delete_url(other.as_uri())
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("record", [False, True])
+def test_delete_inferred_path_preserves_replacement(source, tmp_path, record):
+    cache = Cache(cache_root=tmp_path / "cache")
+    path = Path(cache.fetch(source.as_uri()))
+    other = tmp_path / "other.csv"
+    other.write_bytes(b"replacement")
+    fetch_file(other.as_uri(), destination=path, force=True, record_provenance=record)
+    cache.delete_url(source.as_uri())
+    assert path.read_bytes() == b"replacement"
+
+
+def test_failed_refresh_keeps_original_owner(source, tmp_path):
+    cache = Cache(cache_root=tmp_path / "cache")
+    path = Path(cache.fetch(source.as_uri(), filename="same.csv"))
+    other = tmp_path / "other.csv"
+    other.write_bytes(b"replacement")
+    with pytest.raises(FileValidationError):
+        cache.fetch(other.as_uri(), filename="same.csv",
+                    force=True, expected_size=0)
+    cache.delete_url(source.as_uri())
+    assert not path.exists()
+
+
+def test_warm_hit_does_not_transfer_ownership(source, tmp_path):
+    cache = Cache(cache_root=tmp_path / "cache")
+    path = Path(cache.fetch(source.as_uri(), filename="current"))
+    other = (tmp_path / "other").as_uri()
+    cache.fetch(other, filename="current")
+    cache.delete_url(other)
+    assert path.read_bytes() == DATA
+    cache.delete_url(source.as_uri())
+    assert not path.exists()
+
+
+def test_fresh_instance_honors_provenance_on_inferred_path(source, tmp_path):
+    cache = Cache(cache_root=tmp_path / "cache")
+    path = Path(cache.local_path(source.as_uri()))
+    other = tmp_path / "other.csv"
+    other.write_bytes(b"replacement")
+    fetch_file(other.as_uri(), destination=path, record_provenance=True)
+    cache.delete_url(source.as_uri())
+    assert path.read_bytes() == b"replacement"

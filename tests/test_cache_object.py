@@ -1,6 +1,6 @@
 from os import remove
 from os.path import exists
-from unittest.mock import patch
+from pathlib import Path
 
 import pytest
 
@@ -43,13 +43,14 @@ def test_cache_fetch_google():
     eq_(path, cache.local_path(TEST_URL, filename=TEST_FILENAME))
 
 
-@patch('datacache.download.download_and_decompress_if_necessary')
-def test_cache_fetch_force(mock_download):
-    cache = Cache("datacache_test")
-    cache.fetch("http://www.google.com", filename="google", force=True)
-    cache.fetch("http://www.google.com", filename="google", force=True)
-    assert len(mock_download.call_args_list) == 2, \
-        "Expected two separate calls to _download, given force=True"
+def test_cache_fetch_force(tmp_path):
+    cache = Cache(CACHE_DIR)
+    path = Path(cache.fetch(TEST_URL, filename=TEST_FILENAME, force=True))
+    assert path.read_text() == "local cache fixture"
+    (tmp_path / "source").write_text("updated")
+    cache.fetch(TEST_URL, filename=TEST_FILENAME, force=True)
+    assert path.read_text() == "updated"
+
 
 def test_cache_delete_url():
     cache = Cache(CACHE_DIR)
