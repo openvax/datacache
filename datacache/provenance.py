@@ -26,7 +26,8 @@ import os
 import re
 from urllib.parse import urlsplit, urlunsplit
 
-from .filesystem import read_json
+from .filesystem import path_present, read_json
+from .integrity import FileValidationError
 
 SUFFIX = ".datacache.json"
 FORMAT = 1
@@ -84,19 +85,39 @@ def describe(download_url, info, sha256=None, *, transport=None, http_representa
     return json.dumps(record, sort_keys=True)
 
 
-def remove(path):
-    """Remove the record kept for path, if there is one.
+def validate_destination(path):
+    """Keep a download from claiming another file's provenance path."""
+    directory, name = os.path.split(os.fsdecode(path))
+    if name.startswith(".") and name.lower().endswith(SUFFIX):
+        owner = name[1:-len(SUFFIX)]
+        if owner and path_present(os.path.join(directory, owner)):
+            raise FileValidationError(path, "destination conflicts with a provenance record")
 
-    A record name longer than the filesystem allows cannot exist, so it counts
-    as absent. Other errors propagate.
+
+def remove(path, *, reject_collision=False):
+    """Remove only a recognized record, including a stale one.
+
+    Leave unrelated neighbors alone on cleanup. During publication an
+    ambiguous neighbor must stop the replacement before either file changes.
     """
+    neighbor = sidecar_path(path)
     try:
-        os.remove(sidecar_path(path))
+        before = os.lstat(neighbor)
     except FileNotFoundError:
-        pass
+        return
     except OSError as error:
-        if error.errno != errno.ENAMETOOLONG:
-            raise
+        if error.errno == errno.ENAMETOOLONG:
+            return
+        raise
+    try:
+        record = read_json(neighbor, limit=_MAX_RECORD_BYTES, unique_keys=True)
+    except (OSError, ValueError, RecursionError):
+        record = None
+    if not _valid(record) or not os.path.samestat(before, os.lstat(neighbor)):
+        if reject_collision:
+            raise FileValidationError(neighbor, "refusing to replace an unrecognized provenance record")
+        return
+    os.remove(neighbor)
 
 
 def _valid(record):

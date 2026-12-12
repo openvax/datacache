@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.42.2
+
+- Protect unrelated files at provenance paths during downloads, cache deletion
+  and permission changes. Reject collisions before replacing cached data and
+  never overwrite a file that appears while publishing a record (#179).
+
 ## 1.42.1
 
 - Synchronize `AGENTS.md` and `CLAUDE.md` (`@AGENTS.md` pointer) with OpenVax ecosystem standards (Python 3.11+, NumPy 2+, Pandas 3+, `datacache`/`mhcgnomes` reuse, pre-LLM code/testing conventions, living Technical Report and preprint snapshot policy).

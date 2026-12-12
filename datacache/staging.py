@@ -19,6 +19,7 @@ from tempfile import gettempdir
 from uuid import uuid4
 
 from . import provenance
+from .filesystem import publish_noclobber
 from .integrity import FileValidationError
 
 logger = logging.getLogger("datacache.download")
@@ -129,8 +130,8 @@ def publish_file(staged_path, full_path, record=None):
     interruption leaves the new file unrecorded rather than misdescribed.
     ``record`` (JSON text from ``provenance.describe``) is then written with
     the file's own permissions without execute bits, so a private file keeps a
-    private record. Provenance updates are best effort: failing to write or
-    remove a sidecar never fails publication.
+    private record. An unrecognized neighbor blocks publication. Writing
+    the new record is best effort and never replaces a concurrent writer.
 
     Parameters
     ----------
@@ -142,7 +143,7 @@ def publish_file(staged_path, full_path, record=None):
         Optional JSON provenance sidecar text to write after publication.
     """
     try:
-        provenance.remove(full_path)
+        provenance.remove(full_path, reject_collision=True)
     except OSError as error:
         logger.warning("Could not remove the provenance record for %s: %s", full_path, error)
     mode = publish_staged_file(staged_path, full_path)
@@ -155,7 +156,8 @@ def publish_file(staged_path, full_path, record=None):
                 prefix=".datacache-provenance-") as output:
             staged_record = output.name
             output.write(record.encode("utf-8"))
-        publish_staged_file(staged_record, provenance.sidecar_path(full_path), mode & 0o666)
+        os.chmod(staged_record, mode & 0o666)
+        publish_noclobber(staged_record, provenance.sidecar_path(full_path))
     except (OSError, ValueError) as error:
         logger.debug("Could not record provenance for %s: %s", full_path, error)
     finally:

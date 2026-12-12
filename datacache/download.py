@@ -615,7 +615,8 @@ def fetch_file(
         The record has the file's permissions. Off by default: a caller that
         downloads to a temporary name and then moves the file would leave the
         record behind. Cache hits never write one, and any new download removes
-        a previous record first.
+        a previous record first. Publishing fails if an unrelated file
+        occupies the record path, even when recording is disabled.
     allow_empty : bool, optional
         Accept an empty file, default False. A complete but empty response,
         such as a withdrawn upstream record, is otherwise never published: HTTP
@@ -751,6 +752,7 @@ def fetch_file(
     full_path = expected_path(
         download_url, filename, decompress, subdir,
         destination=destination, cache_root=cache_root)
+    provenance.validate_destination(full_path)
     transform = download_transform(download_url, full_path, decompress=decompress,
                                    raw=raw, explicit_output=explicit_output)
     archive_decompression = transform in ("gunzip", "unzip")
