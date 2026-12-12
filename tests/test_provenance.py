@@ -13,7 +13,7 @@ import pytest
 from datacache import (
     Cache, download, fetch_file, inspect_file, inspect_files, provenance)
 from datacache.permissions import make_file_readable
-from datacache.integrity import validate_file_stat
+from datacache.integrity import FileValidationError, validate_file_stat
 
 
 DATA = b"id,value\n1,10\n"
@@ -120,6 +120,69 @@ def test_a_concurrent_replacement_is_not_described_by_the_record(source, tmp_pat
     fetch(source, destination, expected_sha256=SHA256, record_provenance=True)
     monkeypatch.undo()
     assert inspect_file(destination).recorded_sha256 is None
+
+
+@pytest.mark.parametrize("record", [False, True])
+@pytest.mark.parametrize("refresh", [False, True])
+def test_foreign_sidecar_blocks_publication(source, tmp_path, record, refresh):
+    destination = tmp_path / "item"
+    neighbor = Path(provenance.sidecar_path(destination))
+    source.write_bytes(b'{"user":1}')
+    fetch(source, neighbor, raw=True)
+    source.write_bytes(DATA)
+    if refresh:
+        destination.write_bytes(b"previous")
+    with pytest.raises(FileValidationError, match="provenance"):
+        fetch(source, destination, force=refresh, raw=True, record_provenance=record)
+    assert neighbor.read_bytes() == b'{"user":1}'
+    if refresh:
+        assert destination.read_bytes() == b"previous"
+    else:
+        assert not destination.exists()
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_a_record_cannot_be_reused_as_a_download_destination(source, tmp_path, force):
+    path = fetch(source, tmp_path / "item", record_provenance=True)
+    with pytest.raises(FileValidationError, match="provenance"):
+        fetch(source, provenance.sidecar_path(path), force=force)
+    assert inspect_file(path).source_url == source.as_uri()
+
+
+def test_delete_leaves_an_unrelated_neighbor_alone(source, tmp_path):
+    cache = Cache("provenance", cache_root=tmp_path / "cache")
+    path = cache.fetch(source.as_uri())
+    neighbor = Path(provenance.sidecar_path(path))
+    neighbor.write_bytes(b"user data")
+    cache.delete_url(source.as_uri())
+    assert not Path(path).exists()
+    assert neighbor.read_bytes() == b"user data"
+
+
+@posix_permissions
+def test_sharing_does_not_change_foreign_permissions(source, tmp_path):
+    path = fetch(source, tmp_path / "item")
+    neighbor = Path(provenance.sidecar_path(path))
+    neighbor.write_bytes(b"user data")
+    neighbor.chmod(0o600)
+    make_file_readable(path, group=True)
+    assert stat.S_IMODE(neighbor.stat().st_mode) == 0o600
+
+
+def test_provenance_write_cannot_replace_a_late_arrival(source, tmp_path, monkeypatch):
+    destination = tmp_path / "item"
+    neighbor = Path(provenance.sidecar_path(destination))
+    replace = os.replace
+
+    def publish_then_create_neighbor(staged, target):
+        replace(staged, target)
+        if Path(target) == destination:
+            neighbor.write_bytes(b"user data")
+
+    monkeypatch.setattr(os, "replace", publish_then_create_neighbor)
+    fetch(source, destination, record_provenance=True)
+    assert neighbor.read_bytes() == b"user data"
+    assert inspect_file(destination).source_url is None
 
 
 def test_a_new_download_without_recording_removes_the_old_record(source, tmp_path):

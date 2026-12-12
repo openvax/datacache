@@ -27,7 +27,8 @@ def make_file_readable(path, *, group=True, others=False):
     path = os.fspath(path)
     _add_read_access(path, group, others)
     try:
-        _add_read_access(provenance.sidecar_path(path), group, others)
+        if provenance.read(path, os.stat(path)) is not None:
+            _add_read_access(provenance.sidecar_path(path), group, others)
     except (OSError, FileValidationError):
         pass  # no record, or one that is not ours to share
     return path
