@@ -169,6 +169,32 @@ def test_sharing_does_not_change_foreign_permissions(source, tmp_path):
     assert stat.S_IMODE(neighbor.stat().st_mode) == 0o600
 
 
+@posix_permissions
+def test_sharing_does_not_change_a_replacement_after_inspection(source, tmp_path, monkeypatch):
+    path = fetch(source, tmp_path / "item", record_provenance=True)
+    path.chmod(0o600)
+    neighbor = Path(provenance.sidecar_path(path))
+    replacement = tmp_path / "replacement"
+    replacement.write_bytes(b"private data")
+    replacement.chmod(0o600)
+    read = provenance.read
+
+    def read_then_swap(path, info):
+        record = read(path, info)
+        replacement.replace(neighbor)
+        return record
+
+    monkeypatch.setattr(provenance, "read", read_then_swap)
+    make_file_readable(path)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o640
+    assert stat.S_IMODE(neighbor.stat().st_mode) == 0o600
+
+
+def test_removal_does_not_treat_a_bad_parent_as_a_missing_record(source):
+    with pytest.raises(NotADirectoryError):
+        provenance.remove(source / "data")
+
+
 def test_provenance_write_cannot_replace_a_late_arrival(source, tmp_path, monkeypatch):
     destination = tmp_path / "item"
     neighbor = Path(provenance.sidecar_path(destination))

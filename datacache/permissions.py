@@ -27,14 +27,16 @@ def make_file_readable(path, *, group=True, others=False):
     path = os.fspath(path)
     _add_read_access(path, group, others)
     try:
+        neighbor = provenance.sidecar_path(path)
+        before = os.lstat(neighbor)
         if provenance.read(path, os.stat(path)) is not None:
-            _add_read_access(provenance.sidecar_path(path), group, others)
+            _add_read_access(neighbor, group, others, expected=before)
     except (OSError, FileValidationError):
         pass  # no record, or one that is not ours to share
     return path
 
 
-def _add_read_access(path, group, others):
+def _add_read_access(path, group, others, expected=None):
     if not stat.S_ISREG(os.lstat(path).st_mode):
         raise FileValidationError(path, "expected a regular file, not a symlink or directory")
     # Operate on the opened inode rather than a path that could be swapped to a
@@ -43,8 +45,8 @@ def _add_read_access(path, group, others):
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         info = os.fstat(descriptor)
-        if not stat.S_ISREG(info.st_mode):
-            raise FileValidationError(path, "expected a regular file")
+        if not stat.S_ISREG(info.st_mode) or (expected is not None and not os.path.samestat(expected, info)):
+            raise FileValidationError(path, "file changed while granting read access")
         old_mode = stat.S_IMODE(info.st_mode)
         mode = old_mode | (stat.S_IRGRP if group else 0) | (stat.S_IROTH if others else 0)
         if mode != old_mode:
