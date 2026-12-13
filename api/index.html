@@ -6169,9 +6169,9 @@ body larger than <code>max_bytes</code>.</p>
 file at the supplied, initially absent path in a private sibling staging
 directory (matching the final basename and extension). The output is
 published atomically only after validation; cache hits call
-<code>loader(final_path)</code> and ignore source options apart from the
-<code>decompress</code> checks below. Failed transformations preserve any previous
-transformed file and clean up staging files.</p>
+<code>loader(final_path)</code>. The source and output must resolve to
+different paths, including on cache hits. Failed transformations
+preserve any previous transformed file and clean up staging files.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -6418,8 +6418,8 @@ as a <code>str</code> or <code>Path</code>, it is remapped to the final publishe
             </td>
             <td>
               <div class="doc-md-description">
-                <p>For conflicting <code>decompress</code> settings or invalid <code>fetch_file</code>
-options.</p>
+                <p>For conflicting <code>decompress</code> settings, overlapping input and output
+paths, or invalid <code>fetch_file</code> options.</p>
               </div>
             </td>
           </tr>
@@ -11551,9 +11551,10 @@ directory may change.</p>
 <p>Removes paths fetched by this <code>Cache</code> instance (including explicit
 filenames) plus the URL-derived raw and decompressed paths under this
 root that may have been created by other instances. Missing files are
-ignored; symlinks are unlinked without deleting their targets. Explicit
-filenames used by earlier instances are not persisted and cannot be
-rediscovered by URL alone. Deletion is not transactional.</p>
+ignored. Replaced files and paths attributed to another URL are
+skipped. Symlinks are unlinked without deleting their targets.
+Explicit names from earlier instances cannot be rediscovered by
+URL alone. Deletion is not transactional.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -17231,7 +17232,7 @@ through :func:<code>redact_url</code>.</p>
   </span>
 
 <a href="#datacache.__version__" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="n">__version__</span> <span class="o">=</span> <span class="s1">'1.42.3'</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">__version__</span> <span class="o">=</span> <span class="s1">'1.42.4'</span>
 </code></pre></div>
 
     <div class="doc doc-contents first">
