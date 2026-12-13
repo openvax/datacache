@@ -376,6 +376,16 @@ def test_delete_old_url_preserves_replacement(source, tmp_path, record):
     assert not path.exists()
 
 
+def test_delete_url_preserves_inferred_name_owned_by_another_url(source, tmp_path):
+    cache = Cache(cache_root=tmp_path / "cache")
+    old_url = "https://example.org/old.csv"
+    path = Path(cache.fetch(source.as_uri(), filename=cache.local_filename(old_url)))
+    cache.delete_url(old_url)
+    assert path.read_bytes() == DATA
+    cache.delete_url(source.as_uri())
+    assert not path.exists()
+
+
 @pytest.mark.parametrize("record", [False, True])
 def test_delete_inferred_path_preserves_replacement(source, tmp_path, record):
     cache = Cache(cache_root=tmp_path / "cache")
