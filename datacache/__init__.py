@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from .materialization import MaterializationInspection, inspect_materialization, materialize
     from .offline import OFFLINE_ENV_KEYS, OfflineError, is_offline, offline_source, require_online
     from .progress import NO_PROGRESS_ENV_KEYS, should_show_progress
+    from .provenance import redact_url, redact_urls_in_text
     from .resume import CannotResume, discard_partial
     from .space import InsufficientSpaceError
     from .zip_members import install_zip_member
@@ -112,6 +113,8 @@ EXPORT_MODULES = {
     'require_online': 'offline',
     'NO_PROGRESS_ENV_KEYS': 'progress',
     'should_show_progress': 'progress',
+    'redact_url': 'provenance',
+    'redact_urls_in_text': 'provenance',
     'CannotResume': 'resume',
     'discard_partial': 'resume',
     'InsufficientSpaceError': 'space',
@@ -163,6 +166,8 @@ __all__ = [
     'require_online',
     'NO_PROGRESS_ENV_KEYS',
     'should_show_progress',
+    'redact_url',
+    'redact_urls_in_text',
     'build_path',
     'clear_cache',
     'build_local_filename',

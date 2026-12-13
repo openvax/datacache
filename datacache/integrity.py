@@ -223,13 +223,14 @@ def validate_file_stat(path, expected_sha256=None, expected_size=None, *, show_p
         if not stat.S_ISREG(info.st_mode):
             raise FileValidationError(path, "expected a regular file")
         if expected_size is not None and info.st_size != expected_size:
+            actual_sha256, _ = sha256_stream(source, total=info.st_size, show_progress=show_progress)
             raise FileValidationError(
-                path, "size mismatch: expected %d bytes, found %d" % (
-                    expected_size, info.st_size))
+                path, "size mismatch: expected %d bytes, found %d (SHA-256 %s)" % (
+                    expected_size, info.st_size, actual_sha256))
         if expected_sha256 is not None:
             actual_sha256, _ = sha256_stream(source, total=info.st_size, show_progress=show_progress)
             if actual_sha256 != expected_sha256.lower():
                 raise FileValidationError(
-                    path, "SHA-256 mismatch: expected %s, found %s" % (
-                        expected_sha256.lower(), actual_sha256))
+                    path, "SHA-256 mismatch: expected %s, found %s (%d bytes)" % (
+                        expected_sha256.lower(), actual_sha256, info.st_size))
     return path, info

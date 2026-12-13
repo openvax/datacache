@@ -30,6 +30,7 @@ from .streaming import (
     EmptyResponse,
     LimitedWriter,
     MaxBytesExceeded,
+    TruncatedResponse,
     download_to_temp_file,
     refuse_if_over,
 )
@@ -115,7 +116,7 @@ def download_and_decompress_if_necessary(
     An empty download or installed file is rejected unless allow_empty is true
     or expected_size is 0; empty HTTP responses are retried first.
     """
-    logger.info("Downloading %s to %s", download_url, full_path)
+    logger.info("Downloading %s to %s", provenance.redact_url(download_url), full_path)
     full_path = os.fspath(full_path)
     filename = os.path.basename(full_path)
     out_dir = os.path.dirname(full_path) or "."
@@ -155,6 +156,8 @@ def download_and_decompress_if_necessary(
             needed_bytes=None if (unzip or gunzip or html) else expected_size)
     except EmptyResponse as error:
         raise FileValidationError(full_path, "downloaded file is empty; pass allow_empty=True if an empty file is expected") from error
+    except TruncatedResponse as error:
+        raise FileValidationError(full_path, "downloaded file was truncated (%s)" % error) from error
     except MaxBytesExceeded as error:
         raise FileValidationError(full_path, "download has %s" % error) from error
 

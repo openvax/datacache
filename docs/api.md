@@ -172,6 +172,12 @@ downstream OpenVax CLIs.
 
 ::: datacache.cli_help
 
+## URL redaction
+
+::: datacache.redact_url
+
+::: datacache.redact_urls_in_text
+
 ## Package version
 
 ::: datacache.__version__

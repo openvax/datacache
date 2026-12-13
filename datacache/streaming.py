@@ -69,6 +69,15 @@ class EmptyResponse(Exception):
     """
 
 
+class TruncatedResponse(Exception):
+    """An HTTP transfer ended cleanly before delivering its declared Content-Length.
+
+    Some intermediaries close a connection without raising a socket error after
+    delivering only a prefix. HTTP attempts discard the partial staging file and
+    retry it like a transient failure.
+    """
+
+
 class MaxBytesExceeded(Exception):
     """Writing more would make a file larger than the caller's max_bytes.
 
@@ -238,6 +247,9 @@ def stream_to_file(
                 write_chunk(chunk, total_bytes)
                 bytes_downloaded += len(chunk)
                 report(total_bytes)
+            if total_bytes is not None and bytes_downloaded < total_bytes:
+                raise TruncatedResponse(
+                    "expected %d bytes, received %d" % (total_bytes, bytes_downloaded))
     else:
         # Only file and FTP URLs need urllib.request (which loads http.client,
         # email and ssl), so importing this module doesn't load it.
@@ -279,7 +291,10 @@ def with_retries(
         try:
             return attempt()
         except BaseException as error:
-            retryable = isinstance(error, EmptyResponse) or is_retryable_http_error(error, retry_statuses=retry_statuses)
+            retryable = (
+                isinstance(error, (EmptyResponse, TruncatedResponse))
+                or is_retryable_http_error(error, retry_statuses=retry_statuses)
+            )
             if not http or not retryable or (may_retry is not None and not may_retry(error)):
                 raise
             if number == max_retries:
@@ -483,5 +498,9 @@ def fetch_bytes(
         raise ValueError(
             "%s returned no bytes; pass allow_empty=True if an empty body is expected"
             % provenance.redact_url(download_url)) from error
+    except TruncatedResponse as error:
+        raise ValueError(
+            "%s returned truncated body (%s)"
+            % (provenance.redact_url(download_url), error)) from error
     except MaxBytesExceeded as error:
         raise ValueError("%s returned %s" % (provenance.redact_url(download_url), error)) from error
