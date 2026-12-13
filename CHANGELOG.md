@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.42.3
+
+- Report both observed byte size and SHA-256 digest in `FileValidationError` on
+  size or hash mismatches so truncated or error-page responses are immediately
+  diagnosable.
+- Detect and retry premature HTTP EOFs shorter than the declared
+  `Content-Length` (`TruncatedResponse`), discarding partial staged bytes before
+  each retry.
+- Redact query strings and credentials in `download_and_decompress_if_necessary`
+  info logs, and export `redact_url` and `redact_urls_in_text` from `datacache`.
+
 ## 1.42.2
 
 - Protect unrelated files at provenance paths during downloads, cache deletion

@@ -43,6 +43,9 @@ def sidecar_path(path):
     return os.path.join(directory, "." + name + SUFFIX)
 
 
+_URL_IN_TEXT_RE = re.compile(r"https?://[^\s'\"<>]+")
+
+
 def redact_url(url):
     """Drop the user name, password, query string, and fragment.
 
@@ -57,6 +60,23 @@ def redact_url(url):
     if parts.port is not None:
         host = "%s:%d" % (host, parts.port)
     return urlunsplit((parts.scheme, host, parts.path, "", ""))
+
+
+def redact_urls_in_text(text):
+    """Redact credentials, query strings, and fragments from any HTTP(S) URLs in ``text``.
+
+    Parameters
+    ----------
+    text : str
+        Log line or exception message that may embed pre-signed HTTP(S) URLs.
+
+    Returns
+    -------
+    str
+        ``text`` with every embedded ``http://`` or ``https://`` URL passed
+        through :func:`redact_url`.
+    """
+    return _URL_IN_TEXT_RE.sub(lambda match: redact_url(match.group(0)), str(text))
 
 
 def describe(download_url, info, sha256=None, *, transport=None, http_representation="decoded"):

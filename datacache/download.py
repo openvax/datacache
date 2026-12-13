@@ -354,7 +354,7 @@ def _check_existing_cache(config):
         logger.info("Cached file %s is invalid (%s); fetching it again", config.full_path, error.reason)
         return False, False, True
     if config.expiry is None or (config.expiry > 0 and _age_seconds(config.full_path) < config.expiry):
-        logger.info("Cached file %s from URL %s", config.full_path, config.download_url)
+        logger.info("Cached file %s from URL %s", config.full_path, provenance.redact_url(config.download_url))
         return True, True, False
     logger.info("Cached file %s has expired; fetching it again", config.full_path)
     return False, True, True
@@ -403,7 +403,7 @@ def _execute_fetch(config, *, cached, refresh):
         require_online(config.download_url, offline=config.offline)
         with translate_enospc(full_path, needed_bytes=config.expected_size):
             os.makedirs(os.path.dirname(full_path) or ".", exist_ok=True)
-        logger.info("Fetching %s from URL %s", full_path, config.download_url)
+        logger.info("Fetching %s from URL %s", full_path, provenance.redact_url(config.download_url))
         if config.resume:
             from .resume import CannotResume, discard_partial, download_resumable
             try:
