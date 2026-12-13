@@ -2773,6 +2773,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#url-redaction" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        URL redaction
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="URL redaction">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#datacache.redact_url" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        redact_url
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#datacache.redact_urls_in_text" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        redact_urls_in_text
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#package-version" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4935,6 +4974,45 @@
         
       </ul>
     </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#url-redaction" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        URL redaction
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="URL redaction">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#datacache.redact_url" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        redact_url
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#datacache.redact_urls_in_text" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        redact_urls_in_text
+      
+    </span>
+  </a>
   
 </li>
         
@@ -17038,6 +17116,105 @@ warning; plain string otherwise.</p>
 
     </div>
 
+</div><h2 id="url-redaction">URL redaction<a class="headerlink" href="#url-redaction" title="Permanent link">&para;</a></h2>
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="datacache.redact_url" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">redact_url</span>
+
+
+<a href="#datacache.redact_url" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">redact_url</span><span class="p">(</span><span class="n">url</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>Drop the user name, password, query string, and fragment.</p>
+<p>Those are where URLs usually carry secrets, such as signed-URL signatures.
+The path is kept as is, so a secret embedded in the path, as in some share
+links, would be recorded.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="datacache.redact_urls_in_text" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">redact_urls_in_text</span>
+
+
+<a href="#datacache.redact_urls_in_text" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">redact_urls_in_text</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>Redact credentials, query strings, and fragments from any HTTP(S) URLs in <code>text</code>.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>text</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Log line or exception message that may embed pre-signed HTTP(S) URLs.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>text</code> with every embedded <code>http://</code> or <code>https://</code> URL passed
+through :func:<code>redact_url</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
 </div><h2 id="package-version">Package version<a class="headerlink" href="#package-version" title="Permanent link">&para;</a></h2>
 
 
@@ -17054,7 +17231,7 @@ warning; plain string otherwise.</p>
   </span>
 
 <a href="#datacache.__version__" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="n">__version__</span> <span class="o">=</span> <span class="s1">'1.42.2'</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">__version__</span> <span class="o">=</span> <span class="s1">'1.42.3'</span>
 </code></pre></div>
 
     <div class="doc doc-contents first">
