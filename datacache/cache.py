@@ -12,8 +12,8 @@
 
 """Directory-scoped ``Cache`` object for downloading, inspecting, and deleting files."""
 
-from os.path import realpath
-from os import fspath, remove, scandir, stat
+from os.path import abspath, realpath, samestat
+from os import fspath, lstat, remove, scandir, stat
 from shutil import rmtree
 
 from . import common
@@ -63,7 +63,7 @@ class Cache:
             common.get_data_dir(subdir) if cache_root is None else fspath(cache_root))
 
         # Track explicit filenames as well as inferred names for deletion.
-        self._local_paths = {}
+        self._owners = {}
 
     def delete_url(self, url):
         """Delete this root's local copies of ``url`` and their provenance records.
@@ -71,9 +71,10 @@ class Cache:
         Removes paths fetched by this ``Cache`` instance (including explicit
         filenames) plus the URL-derived raw and decompressed paths under this
         root that may have been created by other instances. Missing files are
-        ignored; symlinks are unlinked without deleting their targets. Explicit
-        filenames used by earlier instances are not persisted and cannot be
-        rediscovered by URL alone. Deletion is not transactional.
+        ignored. Replaced files and paths attributed to another URL are
+        skipped. Symlinks are unlinked without deleting their targets.
+        Explicit names from earlier instances cannot be rediscovered by
+        URL alone. Deletion is not transactional.
 
         Parameters
         ----------
@@ -87,18 +88,24 @@ class Cache:
         OSError
             For permission or directory-removal errors.
         """
-        keys = [key for key in self._local_paths if key[0] == url]
-        paths = {self._local_paths[key] for key in keys}
-        # Include inferred paths created by another Cache instance or fetch_file.
-        paths.update(self.local_path(url, decompress=value) for value in (False, True))
+        paths = {path for path, (owner, _) in self._owners.items() if owner == url}
+        paths.update(abspath(self.local_path(url, decompress=value)) for value in (False, True))
         for path in paths:
+            owner, previous = self._owners.get(path, (url, None))
+            if owner != url:
+                continue
             try:
+                current = lstat(path)
+                if previous is not None and not samestat(previous, current):
+                    continue
+                record = provenance.read(path, current)
+                if record and record["url"] != provenance.redact_url(url):
+                    continue
                 remove(path)
             except FileNotFoundError:
                 pass
             provenance.remove(path)
-        for key in keys:
-            del self._local_paths[key]
+            self._owners.pop(path, None)
 
     def delete_all(self):
         """Recursively delete all contents of this cache root while preserving the root.
@@ -130,7 +137,7 @@ class Cache:
                     rmtree(entry.path)
                 else:
                     remove(entry.path)
-        self._local_paths.clear()
+        self._owners.clear()
 
     def exists(self, url=None, filename=None, decompress=False):
         """Check whether the cache path for these arguments exists on disk.
@@ -335,7 +342,6 @@ class Cache:
         ValueError, FileValidationError, OfflineError, OSError
             Same errors as documented for ``fetch_file``.
         """
-        key = (url, filename, decompress)
         path = download.fetch_file(
             url,
             filename=filename,
@@ -364,7 +370,13 @@ class Cache:
             validator=validator,
             offline=offline)
 
-        self._local_paths[key] = path
+        # A hit under a second URL does not transfer ownership. A successful
+        # refresh publishes a new file, even when the filename stays the same.
+        key = abspath(path)
+        current = lstat(path)
+        previous = self._owners.get(key)
+        if previous is None or not samestat(previous[1], current):
+            self._owners[key] = (url, current)
         return path
 
     def local_filename(

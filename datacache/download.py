@@ -819,9 +819,9 @@ def fetch_and_transform(
     file at the supplied, initially absent path in a private sibling staging
     directory (matching the final basename and extension). The output is
     published atomically only after validation; cache hits call
-    ``loader(final_path)`` and ignore source options apart from the
-    ``decompress`` checks below. Failed transformations preserve any previous
-    transformed file and clean up staging files.
+    ``loader(final_path)``. The source and output must resolve to
+    different paths, including on cache hits. Failed transformations
+    preserve any previous transformed file and clean up staging files.
 
     Parameters
     ----------
@@ -871,8 +871,8 @@ def fetch_and_transform(
     Raises
     ------
     ValueError
-        For conflicting ``decompress`` settings or invalid ``fetch_file``
-        options.
+        For conflicting ``decompress`` settings, overlapping input and output
+        paths, or invalid ``fetch_file`` options.
     RuntimeError
         If ``transformer`` does not create its output file.
     FileValidationError
@@ -895,13 +895,18 @@ def fetch_and_transform(
             "decompress=%r conflicts with download_options['decompress']=%r" % (
                 decompress, options["decompress"]))
     options["decompress"] = bool(decompress)
+    options.setdefault("cache_root", cache_root)
     transformed_path = common.resolve_path(transformed_filename, subdir, cache_root=cache_root)
+    current = expected_path(
+        source_url, source_filename, options["decompress"], subdir,
+        cache_root=options["cache_root"], destination=options.get("destination"))
+    if os.path.realpath(current) == os.path.realpath(transformed_path):
+        raise ValueError("Source and transformed output must have different paths")
     try:
         if force:
             raise FileNotFoundError(transformed_path)
         validate_file(transformed_path)
     except FileNotFoundError:
-        options.setdefault("cache_root", cache_root)
         options.setdefault("show_progress", show_progress)
         source_path = None
         # Older versions accidentally passed subdir as decompress and cached
@@ -909,15 +914,20 @@ def fetch_and_transform(
         # after preferring the requested root, and never move/chmod it.
         if (subdir and options["cache_root"] is None and not options.get("force") and
                 "destination" not in options):
-            current = expected_path(source_url, source_filename, options["decompress"], subdir)
             legacy = expected_path(source_url, source_filename, options["decompress"])
             if not path_exists(current):
                 try:
-                    validate_file(legacy, options.get("expected_sha256"), options.get("expected_size"))
+                    size = options.get("expected_size")
+                    check_cached_file(
+                        legacy, options.get("expected_sha256"), size,
+                        not options.get("allow_empty") and size != 0,
+                        options.get("validator"), options.get("http_representation", "decoded"))
                 except FileNotFoundError:
                     pass
                 else:
-                    source_path = legacy
+                    expiry = _expiry_seconds(options.get("expire_after"))
+                    if expiry is None or _age_seconds(legacy) < expiry:
+                        source_path = legacy
         if source_path is None:
             source_path = fetch_file(source_url, filename=source_filename, subdir=subdir, **options)
         logger.info("Generating data file %s from %s", transformed_path, source_path)

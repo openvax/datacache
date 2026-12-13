@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.42.4
+
+- Protect replacement files when deleting an older URL (#181). Reject
+  transformations that overwrite their input and validate legacy sources
+  before reuse (#182, #183).
+
 ## 1.42.3
 
 - Report both observed byte size and SHA-256 digest in `FileValidationError` on

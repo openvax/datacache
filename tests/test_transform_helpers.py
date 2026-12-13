@@ -180,3 +180,32 @@ def test_conflicting_decompress_settings_are_rejected(gzip_source, tmp_path, dec
         b"complete data" if decompress else gzip_source.compressed)
 
 
+
+
+@pytest.mark.parametrize("existing, force", [(False, False), (True, False), (True, True)])
+def test_transform_cannot_replace_decompressed_source(source, tmp_path, existing, force):
+    path = tmp_path / "default" / "input.txt"
+    if existing:
+        path.parent.mkdir()
+        path.write_bytes(b"original")
+    with pytest.raises(ValueError, match="different paths"):
+        fetch_and_transform(
+            "input.txt", pytest.fail, pytest.fail, "input.txt.gz", source.as_uri(),
+            decompress=True, force=force)
+    if existing:
+        assert path.read_bytes() == b"original"
+    else:
+        assert not path.exists()
+
+
+def test_transform_validates_legacy_source(source, tmp_path):
+    from datacache.integrity import FileValidationError
+
+    path = tmp_path / "default" / "input.txt"
+    path.parent.mkdir()
+    path.write_bytes(b"old")
+    with pytest.raises(FileValidationError):
+        fetch_and_transform(
+            "out.txt", pytest.fail, pytest.fail, "input.txt", source.as_uri(),
+            subdir="project", decompress=False, download_options={"validator": lambda p: False})
+    assert not (tmp_path / "project" / "out.txt").exists()
