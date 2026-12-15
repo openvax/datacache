@@ -351,7 +351,7 @@
   <span class="md-ellipsis">
     
   
-    Read tables and build SQLite caches
+    Transform downloaded files
   
 
     
@@ -1645,45 +1645,6 @@
         
       </ul>
     </nav>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#sqlite" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        SQLite
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="SQLite">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#datacache.db_from_dataframes_with_absolute_path" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        db_from_dataframes_with_absolute_path
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#datacache.connect_if_correct_version" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        connect_if_correct_version
-      
-    </span>
-  </a>
   
 </li>
         
@@ -3864,45 +3825,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#sqlite" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        SQLite
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="SQLite">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#datacache.db_from_dataframes_with_absolute_path" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        db_from_dataframes_with_absolute_path
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#datacache.connect_if_correct_version" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        connect_if_correct_version
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#cache-object" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5108,10 +5030,6 @@ explain the longer workflows and compatibility guarantees.</p>
 <td><a href="#datacache.FileInspection">FileInspection</a>, <a href="#datacache.CacheInspection">CacheInspection</a>, <a href="#datacache.FetchPlan">FetchPlan</a>, <a href="#datacache.FileValidationError">FileValidationError</a>, <a href="#datacache.InsufficientSpaceError">InsufficientSpaceError</a>, <a href="#datacache.CannotResume">CannotResume</a></td>
 </tr>
 <tr>
-<td>SQLite</td>
-<td><a href="#datacache.db_from_dataframes_with_absolute_path">db_from_dataframes_with_absolute_path</a>, <a href="#datacache.connect_if_correct_version">connect_if_correct_version</a></td>
-</tr>
-<tr>
 <td>Cache object</td>
 <td><a href="#datacache.Cache">Cache</a>, <a href="#datacache.Cache.fetch">fetch</a>, <a href="#datacache.Cache.local_filename">local_filename</a>, <a href="#datacache.Cache.local_path">local_path</a>, <a href="#datacache.Cache.exists">exists</a>, <a href="#datacache.Cache.inspect">inspect</a>, <a href="#datacache.Cache.plan_fetch">plan_fetch</a>, <a href="#datacache.Cache.make_readable">make_readable</a>, <a href="#datacache.Cache.delete_url">delete_url</a>, <a href="#datacache.Cache.delete_all">delete_all</a></td>
 </tr>
@@ -5156,7 +5074,7 @@ explain the longer workflows and compatibility guarantees.</p>
 
 
 <a href="#datacache.fetch_file" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">fetch_file</span><span class="p">(</span><span class="n">download_url</span><span class="p">,</span> <span class="n">filename</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">decompress</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">subdir</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">force</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">use_wget_if_available</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">chunk_size</span><span class="o">=</span><span class="n">DEFAULT_CHUNK_SIZE</span><span class="p">,</span> <span class="n">progress_callback</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">destination</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cache_root</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">expected_sha256</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">expected_size</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_bytes</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_retries</span><span class="o">=</span><span class="n">DEFAULT_MAX_RETRIES</span><span class="p">,</span> <span class="n">retry_backoff</span><span class="o">=</span><span class="n">DEFAULT_RETRY_BACKOFF</span><span class="p">,</span> <span class="n">retry_max_delay</span><span class="o">=</span><span class="n">DEFAULT_RETRY_MAX_DELAY</span><span class="p">,</span> <span class="n">show_progress</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">record_provenance</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">allow_empty</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">resume</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">raw</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">http_representation</span><span class="o">=</span><span class="s1">'decoded'</span><span class="p">,</span> <span class="n">expire_after</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">return_stale_on_error</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">validator</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">offline</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">fetch_file</span><span class="p">(</span><span class="n">download_url</span><span class="p">,</span> <span class="n">filename</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">decompress</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">subdir</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">force</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">chunk_size</span><span class="o">=</span><span class="n">DEFAULT_CHUNK_SIZE</span><span class="p">,</span> <span class="n">progress_callback</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">destination</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cache_root</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">expected_sha256</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">expected_size</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_bytes</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_retries</span><span class="o">=</span><span class="n">DEFAULT_MAX_RETRIES</span><span class="p">,</span> <span class="n">retry_backoff</span><span class="o">=</span><span class="n">DEFAULT_RETRY_BACKOFF</span><span class="p">,</span> <span class="n">retry_max_delay</span><span class="o">=</span><span class="n">DEFAULT_RETRY_MAX_DELAY</span><span class="p">,</span> <span class="n">show_progress</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">record_provenance</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">allow_empty</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">resume</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">raw</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">http_representation</span><span class="o">=</span><span class="s1">'decoded'</span><span class="p">,</span> <span class="n">expire_after</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">return_stale_on_error</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">validator</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">offline</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents first">
@@ -5318,24 +5236,6 @@ However, with this argument set to True, it will be overwritten.</p>
               <div class="doc-md-description">
                 <p>Per-attempt connect/read timeout in seconds. The default None waits
 indefinitely. HTTP(S) also accepts a Requests (connect, read) tuple.</p>
-              </div>
-            </td>
-            <td>
-                  <code>None</code>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>use_wget_if_available</code>
-            </td>
-            <td>
-                  <code><span title="bool">bool</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Deprecated and ignored. datacache now always uses its streaming Python
-downloader (which handles http(s) and ftp); the legacy <code>wget</code> path was
-removed. Passing this argument emits a DeprecationWarning.</p>
               </div>
             </td>
             <td>
@@ -10901,430 +10801,6 @@ instead. The installed file is unchanged.</p>
 
     </div>
 
-</div><h2 id="sqlite">SQLite<a class="headerlink" href="#sqlite" title="Permanent link">&para;</a></h2>
-<p>All database builders return an open <code>sqlite3.Connection</code> owned by the caller
-(opened with <code>check_same_thread=False</code>). Use <code>contextlib.closing</code> or call
-<code>.close()</code> explicitly. See the <a href="../data/#reuse-and-replacement">data guide</a> for
-locking, symlink, type mapping, and filesystem requirements.</p>
-
-
-<div class="doc doc-object doc-function">
-
-
-<h3 id="datacache.db_from_dataframes_with_absolute_path" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">db_from_dataframes_with_absolute_path</span>
-
-
-<a href="#datacache.db_from_dataframes_with_absolute_path" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">db_from_dataframes_with_absolute_path</span><span class="p">(</span><span class="n">db_path</span><span class="p">,</span> <span class="n">table_names_to_dataframes</span><span class="p">,</span> <span class="n">table_names_to_primary_keys</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">table_names_to_indices</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">overwrite</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">version</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">show_progress</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-</code></pre></div>
-
-    <div class="doc doc-contents first">
-
-        <p>Create or reuse a SQLite database at <code>db_path</code> from pandas DataFrames.</p>
-<p>Uses <code>db_path</code> directly (relative paths resolve against the current
-working directory) without selecting a platform cache directory. The parent
-directory must already exist (for dangling symlinks, the target's parent
-must exist; publication preserves the symlink).</p>
-<p>A matching <code>version</code> and all requested tables permit reuse without
-re-reading DataFrames or rewriting the file (table names match
-ASCII-case-insensitively as in SQLite). New databases are staged before
-publication. Rebuilds of healthy databases roll back on failure without
-unlinking the existing file. Explicit <code>overwrite=True</code> also removes views
-and can atomically rebuild corrupt or non-SQLite files from a private
-staged replacement while preserving inode, links, permissions, and ACLs;
-ordinary reads and version changes never trigger corruption recovery.</p>
-
-
-<p><span class="doc-section-title">Parameters:</span></p>
-    <table>
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Type</th>
-          <th>Description</th>
-          <th>Default</th>
-        </tr>
-      </thead>
-      <tbody>
-          <tr class="doc-section-item">
-            <td>
-                <code>db_path</code>
-            </td>
-            <td>
-                  <code><span title="str">str</span> or <span title="os.PathLike">PathLike</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Target SQLite database file path.</p>
-              </div>
-            </td>
-            <td>
-                <em>required</em>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>table_names_to_dataframes</code>
-            </td>
-            <td>
-                  <code>Mapping[<span title="str">str</span>, DataFrame]</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Mapping from nonempty table names (distinct ignoring ASCII case, not
-<code>_datacache_metadata</code> or <code>sqlite_*</code>) to DataFrames. DataFrame
-column spaces become underscores; the pandas row index is not stored.</p>
-              </div>
-            </td>
-            <td>
-                <em>required</em>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>table_names_to_primary_keys</code>
-            </td>
-            <td>
-                  <code>Mapping[<span title="str">str</span>, <span title="str">str</span>] or None</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Optional mapping from table name to primary-key column name.</p>
-              </div>
-            </td>
-            <td>
-                  <code>None</code>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>table_names_to_indices</code>
-            </td>
-            <td>
-                  <code>Mapping[<span title="str">str</span>, Sequence[Sequence[<span title="str">str</span>]]] or None</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Optional mapping from table name to sequences of nonempty column-name
-tuples such as <code>[("id",), ("id", "value")]</code>.</p>
-              </div>
-            </td>
-            <td>
-                  <code>None</code>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>overwrite</code>
-            </td>
-            <td>
-                  <code><span title="bool">bool</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>If <code>True</code>, rebuild the database even if it already matches
-<code>version</code> (or is corrupt). Default is <code>False</code>.</p>
-              </div>
-            </td>
-            <td>
-                  <code>False</code>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>version</code>
-            </td>
-            <td>
-                  <code><span title="int">int</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Integer schema/data version stored in DataCache metadata. Default is
-<code>1</code>.</p>
-              </div>
-            </td>
-            <td>
-                  <code>1</code>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>show_progress</code>
-            </td>
-            <td>
-                  <code><span title="bool">bool</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>If <code>True</code>, display <code>tqdm</code> row-insertion progress bars; reuse is
-quiet. Default is <code>False</code>.</p>
-              </div>
-            </td>
-            <td>
-                  <code>False</code>
-            </td>
-          </tr>
-      </tbody>
-    </table>
-
-
-    <p><span class="doc-section-title">Returns:</span></p>
-    <table>
-      <thead>
-        <tr>
-          <th>Type</th>
-          <th>Description</th>
-        </tr>
-      </thead>
-      <tbody>
-          <tr class="doc-section-item">
-            <td>
-                  <code><span title="sqlite3.Connection">Connection</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Open caller-owned connection (opened with <code>check_same_thread=False</code>;
-wrap with <code>contextlib.closing</code> or call <code>.close()</code>).</p>
-              </div>
-            </td>
-          </tr>
-      </tbody>
-    </table>
-
-
-<p><span class="doc-section-title">Raises:</span></p>
-    <table>
-      <thead>
-        <tr>
-          <th>Type</th>
-          <th>Description</th>
-        </tr>
-      </thead>
-      <tbody>
-          <tr class="doc-section-item">
-            <td>
-                  <code><span title="ValueError">ValueError</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>For invalid table/column names, constraints, versions, unsupported
-dtypes, or filesystems without room for SQLite's <code>&lt;name&gt;-journal</code>.</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                  <code><span title="TypeError">TypeError</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>For unsupported argument types.</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                  <code><span title="sqlite3.IntegrityError">IntegrityError</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>For duplicate or null primary keys.</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                  <code><span title="OverflowError">OverflowError</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>For integers outside SQLite's signed 64-bit range.</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                  <code><span title="sqlite3.Error">Error</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>For database, schema, binding, or locking failures.</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                  <code><span title="OSError">OSError</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>For filesystem or publication failures (including a missing parent
-directory).</p>
-              </div>
-            </td>
-          </tr>
-      </tbody>
-    </table>
-
-
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-function">
-
-
-<h3 id="datacache.connect_if_correct_version" class="doc doc-heading">
-            <span class="doc doc-object-name doc-function-name">connect_if_correct_version</span>
-
-
-<a href="#datacache.connect_if_correct_version" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">connect_if_correct_version</span><span class="p">(</span><span class="n">db_path</span><span class="p">,</span> <span class="n">version</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">read_only</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-</code></pre></div>
-
-    <div class="doc doc-contents first">
-
-        <p>Open an existing SQLite database if its DataCache metadata matches <code>version</code>.</p>
-<p>Implicitly checks that the database finished building, since version
-metadata is written last. Never creates missing files and closes any
-connection it rejects. Checks metadata only, not application tables, data
-correctness, or a checksum.</p>
-
-
-<p><span class="doc-section-title">Parameters:</span></p>
-    <table>
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Type</th>
-          <th>Description</th>
-          <th>Default</th>
-        </tr>
-      </thead>
-      <tbody>
-          <tr class="doc-section-item">
-            <td>
-                <code>db_path</code>
-            </td>
-            <td>
-                  <code><span title="str">str</span> or <span title="os.PathLike">PathLike</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Path to the SQLite database file.</p>
-              </div>
-            </td>
-            <td>
-                <em>required</em>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>version</code>
-            </td>
-            <td>
-                  <code><span title="int">int</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Expected integer database version recorded in DataCache metadata.</p>
-              </div>
-            </td>
-            <td>
-                <em>required</em>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>read_only</code>
-            </td>
-            <td>
-                  <code><span title="bool">bool</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>If <code>True</code>, open using SQLite's read-only mode so shared installations
-work without write access. Default is <code>False</code>.</p>
-              </div>
-            </td>
-            <td>
-                  <code>False</code>
-            </td>
-          </tr>
-      </tbody>
-    </table>
-
-
-    <p><span class="doc-section-title">Returns:</span></p>
-    <table>
-      <thead>
-        <tr>
-          <th>Type</th>
-          <th>Description</th>
-        </tr>
-      </thead>
-      <tbody>
-          <tr class="doc-section-item">
-            <td>
-                  <code><span title="sqlite3.Connection">Connection</span> or None</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Open caller-owned connection on a version match, or <code>None</code> when the
-file is missing, metadata is absent, or the version differs.</p>
-              </div>
-            </td>
-          </tr>
-      </tbody>
-    </table>
-
-
-<p><span class="doc-section-title">Raises:</span></p>
-    <table>
-      <thead>
-        <tr>
-          <th>Type</th>
-          <th>Description</th>
-        </tr>
-      </thead>
-      <tbody>
-          <tr class="doc-section-item">
-            <td>
-                  <code><span title="OSError">OSError</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>For filesystem access failures other than <code>FileNotFoundError</code>.</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                  <code><span title="sqlite3.Error">Error</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>For invalid or unreadable SQLite files or malformed metadata tables.</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                  <code><span title="ValueError">ValueError</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>For malformed stored version values.</p>
-              </div>
-            </td>
-          </tr>
-      </tbody>
-    </table>
-
-
-    </div>
-
 </div><h2 id="cache-object">Cache object<a class="headerlink" href="#cache-object" title="Permanent link">&para;</a></h2>
 
 
@@ -12414,7 +11890,7 @@ cache file.</p>
 
 
 <a href="#datacache.Cache.fetch" class="headerlink" title="Permanent link">&para;</a></h4>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">fetch</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">filename</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">decompress</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">force</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">use_wget_if_available</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">chunk_size</span><span class="o">=</span><span class="n">download</span><span class="o">.</span><span class="n">DEFAULT_CHUNK_SIZE</span><span class="p">,</span> <span class="n">progress_callback</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">expected_sha256</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">expected_size</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_bytes</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_retries</span><span class="o">=</span><span class="n">download</span><span class="o">.</span><span class="n">DEFAULT_MAX_RETRIES</span><span class="p">,</span> <span class="n">retry_backoff</span><span class="o">=</span><span class="n">download</span><span class="o">.</span><span class="n">DEFAULT_RETRY_BACKOFF</span><span class="p">,</span> <span class="n">retry_max_delay</span><span class="o">=</span><span class="n">download</span><span class="o">.</span><span class="n">DEFAULT_RETRY_MAX_DELAY</span><span class="p">,</span> <span class="n">show_progress</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">record_provenance</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">allow_empty</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">resume</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">raw</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">http_representation</span><span class="o">=</span><span class="s1">'decoded'</span><span class="p">,</span> <span class="n">expire_after</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">return_stale_on_error</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">validator</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">offline</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">fetch</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">filename</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">decompress</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">force</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">chunk_size</span><span class="o">=</span><span class="n">download</span><span class="o">.</span><span class="n">DEFAULT_CHUNK_SIZE</span><span class="p">,</span> <span class="n">progress_callback</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">expected_sha256</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">expected_size</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_bytes</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_retries</span><span class="o">=</span><span class="n">download</span><span class="o">.</span><span class="n">DEFAULT_MAX_RETRIES</span><span class="p">,</span> <span class="n">retry_backoff</span><span class="o">=</span><span class="n">download</span><span class="o">.</span><span class="n">DEFAULT_RETRY_BACKOFF</span><span class="p">,</span> <span class="n">retry_max_delay</span><span class="o">=</span><span class="n">download</span><span class="o">.</span><span class="n">DEFAULT_RETRY_MAX_DELAY</span><span class="p">,</span> <span class="n">show_progress</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">record_provenance</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">allow_empty</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">resume</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">raw</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">http_representation</span><span class="o">=</span><span class="s1">'decoded'</span><span class="p">,</span> <span class="n">expire_after</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">return_stale_on_error</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">validator</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">offline</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -17232,7 +16708,7 @@ through :func:<code>redact_url</code>.</p>
   </span>
 
 <a href="#datacache.__version__" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="n">__version__</span> <span class="o">=</span> <span class="s1">'1.42.4'</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">__version__</span> <span class="o">=</span> <span class="s1">'2.0.0'</span>
 </code></pre></div>
 
     <div class="doc doc-contents first">

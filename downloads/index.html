@@ -525,7 +525,7 @@
   <span class="md-ellipsis">
     
   
-    Read tables and build SQLite caches
+    Transform downloaded files
   
 
     
@@ -1642,8 +1642,8 @@ same. <code>build_path</code> creates parents; use <code>expected_path</code> fo
 <p>Creation and repair remain explicit operations: use <code>fetch_file</code> or
 <code>Cache.fetch</code>, supplying integrity metadata and <code>force=True</code> for replacement.
 <code>Cache.fetch</code> validates every reuse and respects different filenames for the
-same URL. Its database and deletion methods also use the selected cache root.
-Database paths preserve the filesystem meaning of symlinks followed by <code>..</code>.
+same URL. Its deletion methods also use the selected cache root.
+Cache paths preserve the filesystem meaning of symlinks followed by <code>..</code>.
 <code>Cache.delete_all()</code> clears the root's contents while preserving the directory
 and its permissions, including when the root is <code>.</code> or a symlink. Symlinks
 inside the cache are removed without clearing their external targets.</p>

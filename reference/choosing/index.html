@@ -351,7 +351,7 @@
   <span class="md-ellipsis">
     
   
-    Read tables and build SQLite caches
+    Transform downloaded files
   
 
     
@@ -1175,29 +1175,9 @@ lists every public signature, default, return value, exception, and example.</p>
 <td>Path string; POSIX only</td>
 </tr>
 <tr>
-<td>Download and parse CSV/TSV</td>
-<td><code>fetch_csv_dataframe(...)</code></td>
-<td>pandas DataFrame</td>
-</tr>
-<tr>
 <td>Cache a custom file transformation</td>
 <td><code>fetch_and_transform(...)</code></td>
 <td>Transformer/loader result</td>
-</tr>
-<tr>
-<td>Create a SQLite cache</td>
-<td><code>db_from_dataframe(...)</code>, <code>db_from_dataframes(...)</code></td>
-<td>Open SQLite connection</td>
-</tr>
-<tr>
-<td>Download CSV into SQLite</td>
-<td><code>fetch_csv_db(...)</code></td>
-<td>Open SQLite connection</td>
-</tr>
-<tr>
-<td>Reopen a database with matching metadata</td>
-<td><code>connect_if_correct_version(...)</code></td>
-<td>Connection or <code>None</code></td>
 </tr>
 </tbody>
 </table>
@@ -1208,23 +1188,18 @@ FASTA files with <code>fetch_file</code>, then parse them in the consuming libra
 atomically after validation. New files respect the process umask; replacements
 preserve existing access permissions. This includes pyensembl's private
 download helpers.</p>
-<p>Custom single-file transformations publish only successful output. Existing
-SQLite caches rebuild in a transaction: failure rolls back both schema and
-rows. New databases are built privately before publication.</p>
-<p>Cached data is reused by path or database version. DataCache doesn't ask
+<p>Custom single-file transformations publish only successful output.</p>
+<p>Cached data is reused by path. DataCache doesn't ask
 servers whether files changed; <code>expire_after</code> refreshes files after a set time
 and also replaces cached files that no longer validate. Otherwise invalid
 caches are reported, not repaired.</p>
-<p>Upgrades keep existing cache names and database metadata compatible. Valid
-cache hits do not rewrite files, change permissions, or apply new schema
-constraints. See <a href="../../data/#upgrading-existing-caches">upgrading existing caches</a>
-and <a href="../../shared-caches/#files-already-downloaded-as-0600">sharing old private files</a>.</p>
-<p>File publication requires local filesystem support for atomic replacement;
-new SQLite database publication also requires hard links. SQLite locking and
-transactions govern database rebuilds. Use <code>install_bundle</code> for atomic
-multi-file publication. Bundle, archive and materialization installs work on
-local filesystems on Linux, macOS and Windows; resumable transfers need POSIX.
-Distributed coordination is outside their scope.</p>
+<p>Upgrades keep existing cache names compatible. Valid cache hits do not rewrite
+files or change permissions. See
+<a href="../../shared-caches/#files-already-downloaded-as-0600">sharing old private files</a>.</p>
+<p>File publication requires local filesystem support for atomic replacement.
+Use <code>install_bundle</code> for atomic multi-file publication. Bundle, archive and
+materialization installs work on local filesystems on Linux, macOS and Windows;
+resumable transfers need POSIX. Distributed coordination is outside their scope.</p>
 
 
 

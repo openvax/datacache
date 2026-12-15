@@ -351,7 +351,7 @@
   <span class="md-ellipsis">
     
   
-    Read tables and build SQLite caches
+    Transform downloaded files
   
 
     
@@ -1217,8 +1217,8 @@
 <p><code>VersionedDatasetRegistry</code> gives libraries a common way to resolve pinned data
 versions, install their files together, and inspect them offline. Dataset names,
 versions, URLs, and biological interpretation belong to the caller. DataCache
-owns the transfer, verification, and publication. Existing <code>Cache</code> and database
-APIs work independently; adopting a registry is optional.</p>
+owns the transfer, verification, and publication. Existing <code>Cache</code> and
+<code>fetch_file</code> APIs work independently; adopting a registry is optional.</p>
 <p>Names such as <code>source_directory</code>, <code>datasets</code> and the <code>trusted_*</code> checksums in
 the examples stand for your own values.</p>
 <p>A dataset can contain one file, a records/manifest pair, or many source files:</p>
@@ -1505,8 +1505,8 @@ progress, disk-space and partial-discard details.</p>
 <h2 id="example-and-library-notes">Example and library notes<a class="headerlink" href="#example-and-library-notes" title="Permanent link">&para;</a></h2>
 <p><a id="adopting-from-downstream-libraries"></a>
 The <a href="https://github.com/openvax/datacache/blob/master/examples/versioned_datasets.py">runnable offline example</a>
-demonstrates single-file, paired-file and multi-file registries, generated
-SQLite indices, shared reuse, and inspection with all upstream sources removed.
+demonstrates single-file, paired-file and multi-file registries, shared reuse,
+and inspection with all upstream sources removed.
 Notes for specific OpenVax libraries are in
 <a href="../integration/#notes-for-specific-libraries">integrating a consuming library</a>.</p>
 

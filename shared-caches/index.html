@@ -351,7 +351,7 @@
   <span class="md-ellipsis">
     
   
-    Read tables and build SQLite caches
+    Transform downloaded files
   
 
     
@@ -1271,8 +1271,7 @@ directories can use setgid so new files inherit the directory's group; have
 the cache administrator configure the intended group and directory access.</p>
 <p>Replacing a downloaded file preserves its existing read/write/execute bits.
 It creates a new inode, so existing ownership, ACLs, and extended attributes
-are not copied. Existing SQLite databases rebuild transactionally in place
-and retain their inode and permissions.</p>
+are not copied.</p>
 <h2 id="files-already-downloaded-as-0600">Files already downloaded as <code>0600</code><a class="headerlink" href="#files-already-downloaded-as-0600" title="Permanent link">&para;</a></h2>
 <p>The fix for <a href="https://github.com/openvax/datacache/issues/68">#68</a> affects new
 files. Reusing or force-refreshing an existing file does not broaden its
@@ -1320,20 +1319,15 @@ files. A readable file inside an inaccessible parent is still inaccessible.</p>
 </tr>
 <tr>
 <td>Read-only cache can be read but cannot refresh</td>
-<td>Refresh requires write access to the destination directory; database rebuilds also need SQLite journal access</td>
+<td>Refresh requires write access to the destination directory</td>
 </tr>
 <tr>
 <td>Old private files stay private after refresh</td>
 <td>Existing file modes are preserved; adjust the selected files explicitly</td>
 </tr>
-<tr>
-<td>Previously generated SQLite numbers are wrong</td>
-<td>Rebuild from source with a new version or <code>overwrite=True</code></td>
-</tr>
 </tbody>
 </table>
 <p>An intact downloaded file can be reused from a read-only installation.
-For SQLite, use <code>connect_if_correct_version(path, version, read_only=True)</code>.
 Keep published releases in distinct versioned directories when readers must
 continue using a stable release while another one is being prepared.</p>
 

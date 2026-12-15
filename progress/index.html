@@ -351,7 +351,7 @@
   <span class="md-ellipsis">
     
   
-    Read tables and build SQLite caches
+    Transform downloaded files
   
 
     
@@ -464,17 +464,6 @@
     <span class="md-ellipsis">
       
         Application callbacks
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#csv-options" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        CSV options
       
     </span>
   </a>
@@ -1050,17 +1039,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#csv-options" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        CSV options
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#logging" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1097,18 +1075,17 @@ your own callback, and control DataCache's log messages. Replace the
 <code>example.org</code> URLs with your own.</p>
 <p>See the <a href="../api/">API reference</a> for signatures, defaults, return values, and errors.</p>
 <p>Set <code>show_progress=True</code> (or <code>show_progress="auto"</code> to enable only on an
-interactive stderr TTY) on <code>fetch_file</code>, <code>Cache.fetch</code>, or the CSV and database
-helpers to display progress bars. Set <code>OPENVAX_NO_PROGRESS=1</code> (or
-<code>DATACACHE_NO_PROGRESS=1</code>) to suppress bars globally in CI or batch logs.
+interactive stderr TTY) on <code>fetch_file</code> or <code>Cache.fetch</code> to display progress
+bars. Set <code>OPENVAX_NO_PROGRESS=1</code> (or <code>DATACACHE_NO_PROGRESS=1</code>) to suppress
+bars globally in CI or batch logs.
 Displays are quiet by default and close on
 success, exceptions, and handled cancellation. The exception is
 <code>materialize</code>, which shows download, copy and hash progress unless you pass
 <code>show_progress=False</code> in its download options.</p>
 <p>DataCache uses <a href="https://tqdm.github.io/docs/shortcuts/">tqdm.auto</a>, which
 selects a terminal or notebook display. Terminal bars use stderr; stdout remains
-available for application output. tqdm is a required dependency, installed by
-<code>python -m pip install datacache</code>; the old <code>datacache[progress]</code> extra remains a
-supported compatibility alias.</p>
+available for application output. <code>tqdm</code> is a required dependency, installed by
+<code>python -m pip install datacache</code>.</p>
 <p>Downloads display bytes and a total when the server provides a usable size.
 Compressed HTTP content encoding can make the wire size differ from the
 decoded data; in that case the total is unknown. With
@@ -1116,8 +1093,7 @@ decoded data; in that case the total is unknown. With
 <code>Content-Length</code> supplies the total unless chunked transfer overrides it.
 gzip decompression also uses
 an unknown total rather than guessing from its compressed size. ZIP entries
-use their declared uncompressed size. SHA-256 verification displays bytes read;
-database insertion displays rows completed in batches of up to 1,000.</p>
+use their declared uncompressed size. SHA-256 verification displays bytes read.</p>
 <p>Each retry starts a fresh download bar. A finished transfer is followed by any
 decompression and hash-verification work before publication. HTML parsing and
 arbitrary user transformations do not expose incremental progress. Ordinary
@@ -1127,8 +1103,8 @@ can show a checksum pass over an already cached file.</p>
 <p>The existing <code>progress_callback(completed, total)</code> API remains supported and
 can be used with or without built-in progress bars. <code>completed</code> is cumulative
 for the current download attempt; <code>total</code> may be <code>None</code>. Retries restart from
-zero, so counts may decrease. Callbacks cover transfer bytes only, not transformation or
-database work. Empty downloads do not invoke the callback.</p>
+zero, so counts may decrease. Callbacks cover transfer bytes only, not transformation
+work. Empty downloads do not invoke the callback.</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datacache</span><span class="w"> </span><span class="kn">import</span> <span class="n">fetch_file</span>
 
 <span class="k">def</span><span class="w"> </span><span class="nf">report</span><span class="p">(</span><span class="n">completed</span><span class="p">,</span> <span class="n">total</span><span class="p">):</span>
@@ -1145,27 +1121,6 @@ database work. Empty downloads do not invoke the callback.</p>
 <p>Callback exceptions abort the operation, clean up partial downloads, and are
 not retried. Keep callbacks inexpensive. Treat <code>fetch_file</code> returning
 successfully as the publication signal, rather than relying on the byte count.</p>
-<h2 id="csv-options">CSV options<a class="headerlink" href="#csv-options" title="Permanent link">&para;</a></h2>
-<p>CSV helpers separate pandas options from download options. Parser options such
-as <code>sep</code>, <code>dtype</code>, and <code>usecols</code> stay as keyword arguments. Put <code>timeout</code>,
-<code>cache_root</code>, <code>expected_sha256</code>, <code>expected_size</code>, retry settings, and callbacks
-inside <code>download_options</code>:</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">datacache</span><span class="w"> </span><span class="kn">import</span> <span class="n">fetch_csv_dataframe</span>
-
-<span class="n">frame</span> <span class="o">=</span> <span class="n">fetch_csv_dataframe</span><span class="p">(</span>
-    <span class="s2">"https://example.org/records.tsv.gz"</span><span class="p">,</span>
-    <span class="n">filename</span><span class="o">=</span><span class="s2">"records.tsv"</span><span class="p">,</span>
-    <span class="n">sep</span><span class="o">=</span><span class="s2">"</span><span class="se">\t</span><span class="s2">"</span><span class="p">,</span>
-    <span class="n">dtype</span><span class="o">=</span><span class="p">{</span><span class="s2">"sample_id"</span><span class="p">:</span> <span class="s2">"string"</span><span class="p">},</span>
-    <span class="n">show_progress</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-    <span class="n">download_options</span><span class="o">=</span><span class="p">{</span><span class="s2">"cache_root"</span><span class="p">:</span> <span class="s2">"references"</span><span class="p">,</span> <span class="s2">"timeout"</span><span class="p">:</span> <span class="mi">30</span><span class="p">,</span> <span class="s2">"max_retries"</span><span class="p">:</span> <span class="mi">2</span><span class="p">},</span>
-<span class="p">)</span>
-</code></pre></div>
-<p><code>fetch_csv_db</code> accepts the same options, and <code>show_progress=True</code> also covers
-database insertion. If <code>download_options</code> contains <code>show_progress</code>, it overrides
-the outer setting for the download only. Keep filename and subdirectory
-selection in the helper's own arguments; CSV helpers decompress archives before
-parsing. The options dictionary is copied and never mutated.</p>
 <h2 id="logging">Logging<a class="headerlink" href="#logging" title="Permanent link">&para;</a></h2>
 <p>DataCache uses Python logging without adding handlers or changing global
 configuration. Applications can enable informational messages:</p>

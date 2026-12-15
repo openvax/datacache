@@ -351,7 +351,7 @@
   <span class="md-ellipsis">
     
   
-    Read tables and build SQLite caches
+    Transform downloaded files
   
 
     
@@ -1140,9 +1140,9 @@
 PyEnsembl: which interfaces to depend on, the shared OpenVax cache and the
 compatibility promises.</p>
 <p>See the <a href="../api/">API reference</a> for signatures, defaults, return values, and errors.</p>
-<p>Use the public <code>Cache</code>, <code>fetch_file</code>, inspection, registry and database APIs
-for new integrations. Private helpers can change between releases, except the
-compatibility entry points named under
+<p>Use the public <code>Cache</code>, <code>fetch_file</code>, inspection, registry and materialization
+APIs for new integrations. Private helpers can change between releases, except
+the compatibility entry points named under
 <a href="#notes-for-specific-libraries">notes for specific libraries</a>.</p>
 <h2 id="recommended-contracts">Recommended contracts<a class="headerlink" href="#recommended-contracts" title="Permanent link">&para;</a></h2>
 <ol>
@@ -1158,8 +1158,6 @@ compatibility entry points named under
 <li>Forward <code>timeout</code>, retry settings, <code>progress_callback</code>, and <code>show_progress</code>
    where your library exposes downloads. Keep logging configuration in the
    top-level application.</li>
-<li>Use database versions to identify data/schema changes. Close connections
-   when finished; use separate connections for independent concurrent work.</li>
 <li>Let original network and filesystem exceptions propagate, or retain them
    as causes when adding domain-specific context. <code>FileValidationError.path</code>
    and <code>.reason</code> provide structured validation details.</li>
@@ -1217,25 +1215,19 @@ files in a subdirectory named after the package. Importing datacache does not
 import pandas, numpy, or requests, so command-line tools can resolve the root
 cheaply; those are loaded only by the functions that need them.</p>
 <h2 id="compatibility-and-scope">Compatibility and scope<a class="headerlink" href="#compatibility-and-scope" title="Permanent link">&para;</a></h2>
-<p>Existing positional download and database arguments remain supported. New
+<p>Existing positional download arguments remain supported. New
 settings are keyword-only. Filename normalization and archive-selection rules
 remain compatible; see the <a href="../downloads/">download reference</a>.</p>
-<p>Cache hits preserve existing bytes, names, schemas, versions, and permissions.
-New-build validation runs only when a database actually needs rebuilding.
-The <a href="../data/#upgrading-existing-caches">upgrade guide</a> explains legacy source
-reuse and deliberate repair of previously corrupted data. Optional
+<p>Cache hits preserve existing bytes, names, and permissions. Optional
 <code>make_file_readable</code> maintenance lets file owners share selected old <code>0600</code>
 files without changing them during normal cache access.</p>
-<p>DataCache requires <code>pandas&gt;=3,&lt;4</code> on Python 3.11 or newer. CI tests current
-pandas 3.x across Python 3.11–3.14 and the pandas 3.0.0 minimum on Python 3.11.
-The pandas baseline does not change existing cache filenames or SQLite schemas;
-complete caches remain reusable without rebuilding them. DataFrame conversion
-supports pandas 3's inferred string dtype and nullable scalars without mutating
-the caller's data.</p>
-<p>DataCache caches by path or database version, not by tracking remote content
-changes. Refreshing a URL does not invalidate arbitrary downstream artifacts.
-Libraries own dataset versions and their dependency relationships.</p>
-<p>tqdm is installed by default; enable displays with <code>show_progress=True</code>. HTML
+<p>DataCache requires Python 3.11 or newer (CI tests Python 3.11–3.14) and has no
+<code>pandas</code> or <code>numpy</code> dependency in its base install. Optional HTML-table-to-CSV
+conversion requires <code>datacache[html]</code> (<code>pandas&gt;=3,&lt;4</code> and <code>lxml</code>).</p>
+<p>DataCache caches by path, not by tracking remote content changes. Refreshing a
+URL does not invalidate arbitrary downstream artifacts. Libraries own dataset
+versions and their dependency relationships.</p>
+<p><code>tqdm</code> is installed by default; enable displays with <code>show_progress=True</code>. HTML
 table conversion requires the <code>html</code> extra. The library does not install
 logging handlers or change the process umask. Download retry counts and waits
 are bounded, while <code>timeout</code> limits connection/read inactivity per attempt,
@@ -1244,12 +1236,11 @@ not total elapsed time.</p>
 or <a href="../archives/">archive installation</a> when a tar archive defines the complete
 tree. Both work on Linux, macOS and Windows; resumable downloads need POSIX.
 Individual atomic downloads do not provide multi-file transactions or distributed
-locking. Unhandled termination can leave staging files behind. SQLite operations depend on
-SQLite's filesystem locking and journaling. New database publication needs
-hard-link support. Validate deployment-specific network filesystems and ACL
-requirements in the consuming application.</p>
+locking. Unhandled termination can leave staging files behind. Validate
+deployment-specific network filesystems and ACL requirements in the consuming
+application.</p>
 <p>The runnable <a href="https://github.com/openvax/datacache/blob/master/examples/basic_usage.py">offline example</a> exercises the public
-download, transform, inspection, CSV, and database APIs together.</p>
+download, transform, and inspection APIs together.</p>
 <h2 id="notes-for-specific-libraries">Notes for specific libraries<a class="headerlink" href="#notes-for-specific-libraries" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>MHCflurry:</strong> use <a href="../archives/"><code>VersionedArchiveRegistry</code></a> (or

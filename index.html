@@ -440,7 +440,7 @@
   <span class="md-ellipsis">
     
   
-    Read tables and build SQLite caches
+    Transform downloaded files
   
 
     
@@ -1113,8 +1113,8 @@
 
 <h1 id="datacache">DataCache<a class="headerlink" href="#datacache" title="Permanent link">&para;</a></h1>
 <p>Download a dataset once, verify its contents, and reuse the local file on later
-runs. DataCache also manages pinned bundles, archive trees and SQLite caches
-for applications such as PyEnsembl.</p>
+runs. DataCache also manages pinned bundles, archive trees and derived-artifact
+materialization for applications such as PyEnsembl.</p>
 <h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>datacache
 </code></pre></div>
@@ -1224,9 +1224,9 @@ when a dataset contains several assets that must be installed together.</p>
 <td>The built files' paths</td>
 </tr>
 <tr>
-<td>Tables or SQLite databases</td>
-<td><code>fetch_csv_dataframe()</code>, <code>db_from_dataframe()</code> (<a href="data/">guide</a>)</td>
-<td>A DataFrame or a connection</td>
+<td>One transformed file built from a single download</td>
+<td><code>fetch_and_transform()</code> (<a href="data/">guide</a>)</td>
+<td>Result returned by your loader</td>
 </tr>
 </tbody>
 </table>

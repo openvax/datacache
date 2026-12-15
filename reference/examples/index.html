@@ -351,7 +351,7 @@
   <span class="md-ellipsis">
     
   
-    Read tables and build SQLite caches
+    Transform downloaded files
   
 
     
@@ -890,17 +890,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#sqlite-caches" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        SQLite caches
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#cache-object" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1138,17 +1127,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#sqlite-caches" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        SQLite caches
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#cache-object" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1207,7 +1185,7 @@ in one Python session. All downloads use local files in a temporary directory, s
 no network server or real user cache is touched. Run the setup block first, then
 the remaining blocks in order, and finish with the cleanup block.</p>
 <h2 id="setup">Setup<a class="headerlink" href="#setup" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">closing</span>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">csv</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">tempfile</span><span class="w"> </span><span class="kn">import</span> <span class="n">TemporaryDirectory</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">hashlib</span>
@@ -1215,7 +1193,6 @@ the remaining blocks in order, and finish with the cleanup block.</p>
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">tarfile</span>
 
-<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">datacache</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">dc</span>
 
 <span class="n">temporary</span> <span class="o">=</span> <span class="n">TemporaryDirectory</span><span class="p">()</span>
@@ -1226,7 +1203,6 @@ the remaining blocks in order, and finish with the cleanup block.</p>
 <span class="n">source</span><span class="o">.</span><span class="n">write_bytes</span><span class="p">(</span><span class="n">contents</span><span class="p">)</span>
 <span class="n">url</span> <span class="o">=</span> <span class="n">source</span><span class="o">.</span><span class="n">as_uri</span><span class="p">()</span>
 <span class="n">sha256</span> <span class="o">=</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">(</span><span class="n">contents</span><span class="p">)</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">()</span>
-<span class="n">frame</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">"id"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="s2">"value"</span><span class="p">:</span> <span class="p">[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">20</span><span class="p">]})</span>
 
 <span class="n">archive_source</span> <span class="o">=</span> <span class="n">root</span> <span class="o">/</span> <span class="s2">"models.tar.bz2"</span>
 <span class="k">with</span> <span class="n">tarfile</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">archive_source</span><span class="p">,</span> <span class="s2">"w:bz2"</span><span class="p">)</span> <span class="k">as</span> <span class="n">archive</span><span class="p">:</span>
@@ -1263,18 +1239,29 @@ the remaining blocks in order, and finish with the cleanup block.</p>
 <span class="k">assert</span> <span class="n">dc</span><span class="o">.</span><span class="n">fetch_bytes</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">30</span><span class="p">)</span> <span class="o">==</span> <span class="n">contents</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">load_values</span><span class="p">(</span><span class="n">csv_path</span><span class="p">):</span>
+    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">csv_path</span><span class="p">,</span> <span class="n">newline</span><span class="o">=</span><span class="s2">""</span><span class="p">)</span> <span class="k">as</span> <span class="n">handle</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s2">"value"</span><span class="p">])</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">csv</span><span class="o">.</span><span class="n">DictReader</span><span class="p">(</span><span class="n">handle</span><span class="p">)]</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">double_values</span><span class="p">(</span><span class="n">source_path</span><span class="p">,</span> <span class="n">output_path</span><span class="p">):</span>
-    <span class="n">result</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="n">source_path</span><span class="p">)</span>
-    <span class="n">result</span><span class="p">[</span><span class="s2">"value"</span><span class="p">]</span> <span class="o">*=</span> <span class="mi">2</span>
-    <span class="n">result</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span><span class="n">output_path</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">result</span>
+    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">source_path</span><span class="p">,</span> <span class="n">newline</span><span class="o">=</span><span class="s2">""</span><span class="p">)</span> <span class="k">as</span> <span class="n">src</span><span class="p">,</span> <span class="nb">open</span><span class="p">(</span><span class="n">output_path</span><span class="p">,</span> <span class="s2">"w"</span><span class="p">,</span> <span class="n">newline</span><span class="o">=</span><span class="s2">""</span><span class="p">)</span> <span class="k">as</span> <span class="n">dst</span><span class="p">:</span>
+        <span class="n">reader</span> <span class="o">=</span> <span class="n">csv</span><span class="o">.</span><span class="n">DictReader</span><span class="p">(</span><span class="n">src</span><span class="p">)</span>
+        <span class="n">writer</span> <span class="o">=</span> <span class="n">csv</span><span class="o">.</span><span class="n">DictWriter</span><span class="p">(</span><span class="n">dst</span><span class="p">,</span> <span class="n">fieldnames</span><span class="o">=</span><span class="p">[</span><span class="s2">"id"</span><span class="p">,</span> <span class="s2">"value"</span><span class="p">])</span>
+        <span class="n">writer</span><span class="o">.</span><span class="n">writeheader</span><span class="p">()</span>
+        <span class="n">values</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">reader</span><span class="p">:</span>
+            <span class="n">doubled</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s2">"value"</span><span class="p">])</span> <span class="o">*</span> <span class="mi">2</span>
+            <span class="n">values</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">doubled</span><span class="p">)</span>
+            <span class="n">writer</span><span class="o">.</span><span class="n">writerow</span><span class="p">({</span><span class="s2">"id"</span><span class="p">:</span> <span class="n">row</span><span class="p">[</span><span class="s2">"id"</span><span class="p">],</span> <span class="s2">"value"</span><span class="p">:</span> <span class="n">doubled</span><span class="p">})</span>
+    <span class="k">return</span> <span class="n">values</span>
 
 
 <span class="n">doubled</span> <span class="o">=</span> <span class="n">dc</span><span class="o">.</span><span class="n">fetch_and_transform</span><span class="p">(</span>
-    <span class="s2">"doubled.csv"</span><span class="p">,</span> <span class="n">double_values</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">,</span> <span class="s2">"records.csv"</span><span class="p">,</span> <span class="n">url</span><span class="p">,</span>
+    <span class="s2">"doubled.csv"</span><span class="p">,</span> <span class="n">double_values</span><span class="p">,</span> <span class="n">load_values</span><span class="p">,</span> <span class="s2">"records.csv"</span><span class="p">,</span> <span class="n">url</span><span class="p">,</span>
     <span class="n">cache_root</span><span class="o">=</span><span class="n">cache_root</span><span class="p">,</span>
 <span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">doubled</span><span class="p">[</span><span class="s2">"value"</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">doubled</span><span class="p">)</span>
 </code></pre></div>
 <div class="highlight"><pre><span></span><code>[20, 40]
 </code></pre></div>
@@ -1341,22 +1328,6 @@ the remaining blocks in order, and finish with the cleanup block.</p>
     <span class="nb">print</span><span class="p">(</span><span class="s2">"mismatch:"</span><span class="p">,</span> <span class="s2">"size mismatch"</span> <span class="ow">in</span> <span class="n">error</span><span class="o">.</span><span class="n">reason</span><span class="p">)</span>
 </code></pre></div>
 <div class="highlight"><pre><span></span><code>mismatch: True
-</code></pre></div>
-<h2 id="sqlite-caches">SQLite caches<a class="headerlink" href="#sqlite-caches" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><span class="k">with</span> <span class="n">closing</span><span class="p">(</span><span class="n">dc</span><span class="o">.</span><span class="n">db_from_dataframes_with_absolute_path</span><span class="p">(</span>
-    <span class="n">root</span> <span class="o">/</span> <span class="s2">"direct.db"</span><span class="p">,</span> <span class="p">{</span><span class="s2">"records"</span><span class="p">:</span> <span class="n">frame</span><span class="p">},</span>
-    <span class="n">table_names_to_primary_keys</span><span class="o">=</span><span class="p">{</span><span class="s2">"records"</span><span class="p">:</span> <span class="s2">"id"</span><span class="p">},</span>
-<span class="p">))</span> <span class="k">as</span> <span class="n">connection</span><span class="p">:</span>
-    <span class="n">count</span> <span class="o">=</span> <span class="n">connection</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s2">"SELECT COUNT(*) FROM records"</span><span class="p">)</span><span class="o">.</span><span class="n">fetchone</span><span class="p">()[</span><span class="mi">0</span><span class="p">]</span>
-
-<span class="n">connection</span> <span class="o">=</span> <span class="n">dc</span><span class="o">.</span><span class="n">connect_if_correct_version</span><span class="p">(</span><span class="n">root</span> <span class="o">/</span> <span class="s2">"direct.db"</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">read_only</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<span class="k">assert</span> <span class="n">connection</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
-<span class="k">with</span> <span class="n">closing</span><span class="p">(</span><span class="n">connection</span><span class="p">):</span>
-    <span class="n">ro_count</span> <span class="o">=</span> <span class="n">connection</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s2">"SELECT COUNT(*) FROM records"</span><span class="p">)</span><span class="o">.</span><span class="n">fetchone</span><span class="p">()[</span><span class="mi">0</span><span class="p">]</span>
-<span class="k">assert</span> <span class="n">dc</span><span class="o">.</span><span class="n">connect_if_correct_version</span><span class="p">(</span><span class="n">root</span> <span class="o">/</span> <span class="s2">"absent.db"</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span>
-<span class="nb">print</span><span class="p">(</span><span class="s2">"rows:"</span><span class="p">,</span> <span class="n">count</span><span class="p">,</span> <span class="n">ro_count</span><span class="p">)</span>
-</code></pre></div>
-<div class="highlight"><pre><span></span><code>rows: 2 2
 </code></pre></div>
 <h2 id="cache-object"><code>Cache</code> object<a class="headerlink" href="#cache-object" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="n">cache</span> <span class="o">=</span> <span class="n">dc</span><span class="o">.</span><span class="n">Cache</span><span class="p">(</span><span class="s2">"reference-example"</span><span class="p">,</span> <span class="n">cache_root</span><span class="o">=</span><span class="n">root</span> <span class="o">/</span> <span class="s2">"object-cache"</span><span class="p">)</span>
