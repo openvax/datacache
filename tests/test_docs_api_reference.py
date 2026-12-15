@@ -39,7 +39,6 @@ def test_every_public_name_is_documented():
 
 def test_examples_run_in_order():
     """The API examples share one namespace and must run offline, in order."""
-    pytest.importorskip("pandas")
     blocks = re.findall(r"```python\n(.*?)```", read_doc(EXAMPLES), re.S)
     assert len(blocks) > 1, "docs/reference/examples.md should contain runnable examples"
     namespace = {"__name__": "docs_api_examples"}

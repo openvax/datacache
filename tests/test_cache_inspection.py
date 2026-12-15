@@ -8,7 +8,6 @@ import os
 from pathlib import Path
 import urllib.request
 
-import pandas as pd
 import pytest
 
 from datacache import (
@@ -216,13 +215,9 @@ def test_explicit_root_is_used_for_fetch_inspection_and_deletion(tmp_path, monke
     cache.delete_url(url)
     assert list(root.iterdir()) == []
     cache.delete_url(url)  # Already absent is harmless.
-    from ._db_helpers import db_from_dataframe
-    connection = db_from_dataframe("table.db", "records", pd.DataFrame({"id": ["example"]}), subdir=cache.subdir, cache_root=cache.cache_directory_path)
-    try:
-        assert connection.execute("select id from records").fetchall() == [("example",)]
-        assert (root / "table.db").is_file()
-    finally:
-        connection.close()
+    extra = root / "extra.bin"
+    extra.write_bytes(b"example")
+    assert extra.is_file()
     cache.delete_all()
     assert list(root.iterdir()) == []
     assert not default_root.exists()

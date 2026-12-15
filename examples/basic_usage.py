@@ -1,14 +1,11 @@
 """Run with `python -m examples.basic_usage`; no network or persistent writes."""
 
-from contextlib import closing
 import gzip
 import hashlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import pandas as pd
-
-from datacache import Cache, db_from_dataframes_with_absolute_path, fetch_and_transform
+from datacache import Cache, fetch_and_transform
 
 
 def main():
@@ -24,15 +21,14 @@ def main():
         assert cache.inspect(filename="records.csv", expected_sha256=digest).verified
 
         archive = source.read_bytes()
-        raw_path = cache.fetch(source.as_uri(), filename="archive.bin", raw=True,
-                               expected_sha256=hashlib.sha256(archive).hexdigest(),
-                               expected_size=len(archive))
+        raw_path = cache.fetch(
+            source.as_uri(),
+            filename="archive.bin",
+            raw=True,
+            expected_sha256=hashlib.sha256(archive).hexdigest(),
+            expected_size=len(archive),
+        )
         assert Path(raw_path).read_bytes() == archive
-
-        frame = pd.read_csv(path)
-        with closing(db_from_dataframes_with_absolute_path(
-                str(root / "cache" / "records.db"), {"records": frame})) as connection:
-            assert connection.execute("SELECT * FROM records").fetchall() == [(1, "case"), (2, "control")]
 
         def transform(source_path, output_path):
             text = Path(source_path).read_text().upper()
@@ -40,12 +36,17 @@ def main():
             return text
 
         transformed = fetch_and_transform(
-            "uppercase.csv", transform, lambda p: Path(p).read_text(),
-            "records.csv", source.as_uri(), cache_root=root / "cache")
+            "uppercase.csv",
+            transform,
+            lambda p: Path(p).read_text(),
+            "records.csv",
+            source.as_uri(),
+            cache_root=root / "cache",
+        )
         assert transformed == data.decode().upper()
         source.unlink()
         assert cache.fetch(source.as_uri(), filename="records.csv") == path
-        print("Verified download, SQLite cache, transformation, and offline reuse succeeded.")
+        print("Verified download, transformation, and offline reuse succeeded.")
 
 
 if __name__ == "__main__":

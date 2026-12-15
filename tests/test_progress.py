@@ -1,7 +1,7 @@
 """Progress must be accurate, optional, retry-aware, and exception-safe."""
 
 import builtins
-from contextlib import closing, redirect_stderr
+from contextlib import redirect_stderr
 import gzip
 import hashlib
 import io
@@ -9,13 +9,11 @@ from pathlib import Path
 from types import SimpleNamespace
 import zipfile
 
-import pandas as pd
 import pytest
 import requests
 import tqdm.auto
 
 from datacache import Cache, download, fetch_file, streaming
-from ._db_helpers import db_from_dataframe
 
 
 @pytest.fixture
@@ -133,15 +131,6 @@ def test_http_content_encoding_uses_unknown_decoded_total(tmp_path, bars, monkey
     monkeypatch.setattr(download.requests, "get", lambda *a, **kw: response)
     fetch_file("https://host/data", destination=tmp_path / "data", show_progress=True)
     assert bars[0].counts == [(len(data), None)]
-
-
-def test_database_progress_reports_completed_batches(tmp_path, bars):
-    with closing(db_from_dataframe(tmp_path / "data.db", "records",
-                                   pd.DataFrame({"id": range(2501)}), show_progress=True)) as connection:
-        assert connection.execute("SELECT COUNT(*) FROM records").fetchone() == (2501,)
-    assert bars[0].options["unit"] == "rows"
-    assert bars[0].counts == [(1000, 2501), (2000, 2501), (2501, 2501)]
-    assert bars[0].closed
 
 
 def test_missing_required_tqdm_has_actionable_error(tmp_path, monkeypatch):

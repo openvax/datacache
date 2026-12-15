@@ -7,7 +7,8 @@
 
 Download a dataset once, verify it, and reuse the local file on later runs.
 DataCache handles streaming downloads, gzip/ZIP decompression, tar-tree
-installation, offline inspection and SQLite caches built from pandas DataFrames.
+installation, pinned bundles, derived-artifact materialization and offline
+inspection.
 It is the download layer of the [OpenVax](https://github.com/openvax) tools:
 [PyEnsembl](https://github.com/openvax/pyensembl),
 [pepdata](https://github.com/openvax/pepdata),
@@ -63,8 +64,8 @@ task per page. In reading order:
 1. <a id="find-inspect-or-clear-your-cache"></a>[Download and inspect files](https://openvax.github.io/datacache/downloads/):
    exact destinations, integrity checks, freshness, retries, resumable
    transfers and offline inspection.
-2. [Read tables and build SQLite caches](https://openvax.github.io/datacache/data/)
-   from CSV files and pandas DataFrames.
+2. [Transform downloaded files](https://openvax.github.io/datacache/data/)
+   with `fetch_and_transform`.
 3. [Share a cache](https://openvax.github.io/datacache/shared-caches/) between
    users and packages.
 4. <a id="versioned-datasets-and-large-downloads"></a>[Install pinned bundles](https://openvax.github.io/datacache/bundles/)
@@ -81,14 +82,14 @@ the [API reference](https://openvax.github.io/datacache/api/) and the
 
 ## Dependencies and progress display
 
-tqdm is installed by default; existing download APIs enable displays with
-`show_progress=True`, while `materialize` enables them by default. Quiet use
-does not import tqdm or configure your application's logging. The old
-`datacache[progress]` install syntax remains supported as a compatibility alias.
+DataCache requires Python 3.11 or newer (CI tests Python 3.11–3.14) and has no
+`pandas` or `numpy` dependency in its base install. Install
+`pip install "datacache[html]"` only if you need HTML-table-to-CSV conversion
+via `pandas>=3,<4` and `lxml`.
 
-DataCache requires `pandas>=3,<4` and Python 3.11 or newer. CI tests current
-pandas 3.x across Python 3.11–3.14 and checks the pandas 3.0.0 minimum on
-Python 3.11. Existing SQLite caches remain reusable without rebuilding them.
+`tqdm` is installed by default; download APIs enable progress bars with
+`show_progress=True`, while `materialize` enables them by default. Quiet use
+does not import `tqdm` or configure your application's logging.
 
 ## Development
 

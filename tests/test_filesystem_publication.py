@@ -1,24 +1,14 @@
-"""Atomic first publication where hard links are unsupported."""
+"""Atomic no-clobber file publication and portable bundle fallback tests."""
 
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 import errno
 from hashlib import sha256
 import os
 from pathlib import Path
 import shutil
-import sqlite3
-import threading
 
-import pandas as pd
 import pytest
 
-from datacache import (connect_if_correct_version, inspect_materialization,
-                       materialize)
-from ._db_helpers import db_from_dataframe
-from datacache import filesystem
-from datacache.database_helpers import create_cached_db
-from datacache.database_table import DatabaseTable
+from datacache import filesystem, inspect_materialization, materialize
 
 
 def no_links(*args, **kwargs):
@@ -28,48 +18,6 @@ def no_links(*args, **kwargs):
 @pytest.fixture
 def without_links(monkeypatch):
     monkeypatch.setattr(os, 'link', no_links)
-
-
-@pytest.mark.parametrize('overwrite', [False, True])
-def test_new_database_visible_only_after_complete_build(tmp_path, without_links, overwrite):
-    dest = tmp_path / 'new.db'
-
-    def rows():
-        assert not dest.exists()
-        yield (42,)
-        assert not dest.exists()
-
-    table = DatabaseTable('records', [('value', 'INT')], rows)
-    with closing(create_cached_db(dest, [table], overwrite=overwrite)) as connection:
-        assert connection.execute('SELECT * FROM records').fetchall() == [(42,)]
-        assert connection.execute('PRAGMA integrity_check').fetchone() == ('ok',)
-    assert list(tmp_path.iterdir()) == [dest]
-
-
-@pytest.mark.parametrize('symlink', [False, True])
-def test_concurrent_creators_reuse_one_complete_database(tmp_path, without_links, symlink):
-    path = tmp_path / 'data.db'
-    target = tmp_path / 'target.db'
-    if symlink:
-        path.symlink_to(target.name)
-    barrier = threading.Barrier(2, timeout=10)
-
-    def create(value):
-        def rows():
-            assert not path.exists()
-            barrier.wait()
-            yield (value,)
-        table = DatabaseTable('records', [('value', 'INT')], rows)
-        with closing(create_cached_db(path, [table])) as connection:
-            return connection.execute('SELECT value FROM records').fetchone()[0]
-
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        first = executor.submit(create, 1)
-        second = executor.submit(create, 2)
-        assert first.result(timeout=15) == second.result(timeout=15)
-    assert set(tmp_path.iterdir()) == ({path, target} if symlink else {path})
-    if symlink:
-        assert path.is_symlink()
 
 
 @pytest.mark.parametrize('kind', ['file', 'dangling_link', 'directory'])
@@ -105,21 +53,28 @@ def test_libc_without_exclusive_rename_support_fails_cleanly(tmp_path, without_l
     import ctypes
     from types import SimpleNamespace
 
+    source = tmp_path / 'staged'
+    source.write_bytes(b'payload')
+    dest = tmp_path / 'published'
     monkeypatch.setattr(ctypes, 'CDLL', lambda *args, **kwargs: SimpleNamespace())
     with pytest.raises(OSError, match='local scratch.*materialize') as error:
-        db_from_dataframe(tmp_path / 'data.db', 'records', pd.DataFrame({'id': [1]}))
+        filesystem.publish_noclobber(source, dest)
     assert error.value.errno == errno.ENOTSUP
-    assert list(tmp_path.iterdir()) == []
+    assert not dest.exists()
 
 
 @pytest.mark.parametrize('code', [errno.EPERM, errno.ENOTSUP, errno.ENOSYS, errno.EOPNOTSUPP])
 def test_unsupported_hardlink_errors_use_native_rename(tmp_path, monkeypatch, code):
     def reject(*args):
         raise OSError(code, 'unsupported')
+
     monkeypatch.setattr(os, 'link', reject)
-    with closing(db_from_dataframe(tmp_path / 'data.db', 'records', pd.DataFrame({'id': [1]}))):
-        pass
-    assert len(list(tmp_path.iterdir())) == 1
+    source = tmp_path / 'staged'
+    source.write_bytes(b'payload')
+    dest = tmp_path / 'published'
+    filesystem.publish_noclobber(source, dest)
+    assert dest.read_bytes() == b'payload'
+    assert not source.exists()
 
 
 def windows_error(winerror, expected_errno):
@@ -127,8 +82,6 @@ def windows_error(winerror, expected_errno):
         import ctypes
         error = ctypes.WinError(winerror)
     else:
-        # Exercise the same mapping on POSIX; Windows CI checks CPython's
-        # actual WinError conversion instead of supplying errno itself.
         error = OSError(expected_errno, 'Windows hard-link failure')
         error.winerror = winerror
     assert error.errno == expected_errno
@@ -136,22 +89,18 @@ def windows_error(winerror, expected_errno):
 
 
 @pytest.mark.parametrize('winerror', [1, 50, 120])
-@pytest.mark.parametrize('overwrite', [False, True])
-def test_windows_unsupported_links_use_native_rename(tmp_path, monkeypatch, winerror, overwrite):
-    # ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, ERROR_CALL_NOT_IMPLEMENTED
-    # all map to EINVAL, not ENOTSUP, in CPython's PC/errmap.h.
+def test_windows_unsupported_links_use_native_rename(tmp_path, monkeypatch, winerror):
     failure = windows_error(winerror, errno.EINVAL)
 
     def reject(*args):
         raise failure
 
     monkeypatch.setattr(os, 'link', reject)
-    path = tmp_path / 'data.db'
-    with closing(db_from_dataframe(path, 'records', pd.DataFrame({'id': [42]}),
-                                   overwrite=overwrite)) as connection:
-        assert connection.execute('SELECT id FROM records').fetchall() == [(42,)]
-        assert connection.execute('PRAGMA integrity_check').fetchone() == ('ok',)
-    assert list(tmp_path.iterdir()) == [path]
+    source = tmp_path / 'staged'
+    source.write_bytes(b'payload')
+    dest = tmp_path / 'published'
+    filesystem.publish_noclobber(source, dest)
+    assert dest.read_bytes() == b'payload'
 
 
 @pytest.mark.parametrize('winerror', [1, 50, 120])
@@ -173,10 +122,10 @@ def test_windows_unsupported_links_cannot_overwrite_a_winner(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize('winerror,code', [
-    (5, errno.EACCES),       # ERROR_ACCESS_DENIED
-    (17, errno.EXDEV),      # ERROR_NOT_SAME_DEVICE
-    (87, errno.EINVAL),     # ERROR_INVALID_PARAMETER: not an unsupported operation
-    (112, errno.ENOSPC),    # ERROR_DISK_FULL
+    (5, errno.EACCES),
+    (17, errno.EXDEV),
+    (87, errno.EINVAL),
+    (112, errno.ENOSPC),
 ])
 def test_other_windows_link_errors_do_not_trigger_fallback(tmp_path, monkeypatch, winerror, code):
     failure = windows_error(winerror, code)
@@ -189,43 +138,43 @@ def test_other_windows_link_errors_do_not_trigger_fallback(tmp_path, monkeypatch
 
     monkeypatch.setattr(os, 'link', reject)
     monkeypatch.setattr(filesystem, 'rename_noreplace', forbidden)
+    source = tmp_path / 'staged'
+    source.write_bytes(b'payload')
     with pytest.raises(OSError) as error:
-        db_from_dataframe(tmp_path / 'data.db', 'records', pd.DataFrame({'id': [1]}))
+        filesystem.publish_noclobber(source, tmp_path / 'published')
     assert error.value is failure
-    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize('code', [errno.EACCES, errno.EIO, errno.ENOSPC, errno.EXDEV, errno.EINVAL])
 def test_other_link_errors_propagate_without_fallback(tmp_path, monkeypatch, code):
     def reject(*args):
         raise OSError(code, 'failure')
+
     def forbidden(*args):
         raise AssertionError('must not try rename')
+
     monkeypatch.setattr(os, 'link', reject)
     monkeypatch.setattr(filesystem, 'rename_noreplace', forbidden)
+    source = tmp_path / 'staged'
+    source.write_bytes(b'payload')
     with pytest.raises(OSError) as error:
-        db_from_dataframe(tmp_path / 'data.db', 'records', pd.DataFrame({'id': [1]}))
+        filesystem.publish_noclobber(source, tmp_path / 'published')
     assert error.value.errno == code
-    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.mark.parametrize('code', [errno.ENOTSUP, errno.EINVAL, errno.EPERM, errno.ENOSYS])
-def test_no_atomic_primitive_reports_local_build_and_cleans_up(tmp_path, without_links, monkeypatch, code):
+def test_no_atomic_primitive_reports_local_build_guidance(tmp_path, without_links, monkeypatch, code):
     def reject(*args):
         raise OSError(code, 'no exclusive rename')
+
     monkeypatch.setattr(filesystem, 'rename_noreplace', reject)
+    source = tmp_path / 'staged'
+    source.write_bytes(b'payload')
     with pytest.raises(OSError, match='local scratch.*materialize') as error:
-        db_from_dataframe(tmp_path / 'data.db', 'records', pd.DataFrame({'id': [1]}))
+        filesystem.publish_noclobber(source, tmp_path / 'published')
     assert error.value.errno == errno.ENOTSUP
+    assert error.value.__cause__ is not None
     assert error.value.__cause__.errno == code
-    assert list(tmp_path.iterdir()) == []
-
-
-def test_failed_build_leaves_no_visible_database(tmp_path, without_links):
-    with pytest.raises(sqlite3.IntegrityError):
-        db_from_dataframe(tmp_path / 'data.db', 'records', pd.DataFrame({'id': [1, 1]}),
-                          primary_key='id')
-    assert list(tmp_path.iterdir()) == []
 
 
 def test_local_build_publishes_portable_bundle_without_volume_links_or_exclusive_rename(tmp_path, monkeypatch):
@@ -249,26 +198,26 @@ def test_local_build_publishes_portable_bundle_without_volume_links_or_exclusive
     source.write_text('id\n42\n')
     sources = {'records.csv': {'path': source, 'sha256': sha256(source.read_bytes()).hexdigest()}}
     store = volume / 'annotation'
-    outputs = {'annotation.db': {}}
-    transform = {'version': 'sqlite-index-1'}
+    outputs = {'annotation.bin': {}}
+    transform = {'version': 'index-1'}
 
     def build(inputs, destinations):
-        database = local / 'annotation.db'
-        with closing(db_from_dataframe(database, 'records', pd.read_csv(inputs['records.csv']))):
-            pass
-        shutil.copyfile(database, destinations['annotation.db'])
+        built = local / 'annotation.bin'
+        built.write_bytes(Path(inputs['records.csv']).read_bytes().upper())
+        shutil.copyfile(built, destinations['annotation.bin'])
 
     paths = materialize(store, sources, outputs=outputs, transform=transform, builder=build)
     state = inspect_materialization(store, sources, outputs=outputs, transform=transform)
     assert state.status == 'available'
-    assert not state.verified  # No caller-trusted output hash was supplied.
+    assert not state.verified
     assert state.sources['records.csv']['verified']
-    with closing(connect_if_correct_version(paths['annotation.db'], 1, read_only=True)) as connection:
-        assert connection.execute('SELECT id FROM records').fetchall() == [(42,)]
+    assert Path(paths['annotation.bin']).read_bytes() == b'ID\n42\n'
+
     def no_rebuild(*args):
         raise AssertionError('verified bundle must be reused')
+
     assert materialize(store, sources, outputs=outputs, transform=transform, builder=no_rebuild) == paths
-    database = Path(paths['annotation.db'])
-    content = database.read_bytes()
-    database.write_bytes(content[:-1] + bytes([content[-1] ^ 1]))
+    output = Path(paths['annotation.bin'])
+    content = output.read_bytes()
+    output.write_bytes(content[:-1] + bytes([content[-1] ^ 1]))
     assert inspect_materialization(store, sources, outputs=outputs, transform=transform).status == 'invalid'

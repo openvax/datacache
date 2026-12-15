@@ -71,10 +71,10 @@ def publish_noclobber(source, destination):
             raise
         raise OSError(
             errno.ENOTSUP,
-            'Cannot atomically publish a new database: hard links and atomic '
-            'no-replace renames are unavailable. Build the database on local '
-            'scratch and copy the closed database into a materialize() bundle; '
-            'see https://openvax.github.io/datacache/data/#filesystems-without-hard-links',
+            'Cannot atomically publish file: hard links and atomic '
+            'no-replace renames are unavailable. Build the artifact on local '
+            'scratch and copy it into a materialize() bundle; '
+            'see https://openvax.github.io/datacache/materialization/',
             destination) from error
 
 

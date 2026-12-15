@@ -12,7 +12,6 @@ import threading
 import urllib.request
 import zipfile
 
-import pandas as pd
 import pytest
 import requests
 
@@ -153,10 +152,11 @@ def test_empty_file_and_relative_destination(tmp_path, monkeypatch):
 @pytest.mark.parametrize("kind", ["gzip", "zip", "stored-gzip", "named-gzip", "html"])
 def test_integrity_describes_installed_bytes(tmp_path, monkeypatch, kind):
     if kind == "html":
+        pd = pytest.importorskip("pandas")
         source = tmp_path / "source.html"
         source.write_text("<table><tr><th>value</th></tr><tr><td>1</td></tr></table>")
         # Avoid requiring an optional HTML parser in the test environment.
-        monkeypatch.setattr(download.pd, "read_html", lambda *a, **k: [pd.DataFrame({"value": [1]})])
+        monkeypatch.setattr(pd, "read_html", lambda *a, **k: [pd.DataFrame({"value": [1]})])
         destination = tmp_path / "cache" / "file.csv"
         installed = pd.DataFrame({"value": [1]}).to_csv(index=False).encode("utf-8")
     else:
@@ -212,15 +212,16 @@ def test_failed_download_preserves_destination_and_cleans_staging(
         else:
             source.write_bytes(b"invalid zip")
     elif failure == "html":
+        pd = pytest.importorskip("pandas")
         source = tmp_path / "source.html"
         source.write_bytes(b"html fixture")
-        monkeypatch.setattr(download.pd, "read_html", lambda *a, **k: [pd.DataFrame()])
+        monkeypatch.setattr(pd, "read_html", lambda *a, **k: [pd.DataFrame()])
 
         def interrupted_csv(self, path, **kwargs):
             Path(path).write_bytes(b"partial conversion")
             raise RuntimeError("conversion failed")
 
-        monkeypatch.setattr(download.pd.DataFrame, "to_csv", interrupted_csv)
+        monkeypatch.setattr(pd.DataFrame, "to_csv", interrupted_csv)
     elif failure == "size":
         kwargs["expected_size"] = len(PAYLOAD) + 1
         expected_error = FileValidationError

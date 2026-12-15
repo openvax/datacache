@@ -8,7 +8,7 @@ the remaining blocks in order, and finish with the cleanup block.
 ## Setup
 
 ```python
-from contextlib import closing
+import csv
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import hashlib
@@ -16,7 +16,6 @@ import io
 import os
 import tarfile
 
-import pandas as pd
 import datacache as dc
 
 temporary = TemporaryDirectory()
@@ -27,7 +26,6 @@ contents = b"id,value\n1,10\n2,20\n"
 source.write_bytes(contents)
 url = source.as_uri()
 sha256 = hashlib.sha256(contents).hexdigest()
-frame = pd.DataFrame({"id": [1, 2], "value": [10, 20]})
 
 archive_source = root / "models.tar.bz2"
 with tarfile.open(archive_source, "w:bz2") as archive:
@@ -69,18 +67,29 @@ assert fresh == path
 assert dc.fetch_bytes(url, timeout=30) == contents
 
 
+def load_values(csv_path):
+    with open(csv_path, newline="") as handle:
+        return [int(row["value"]) for row in csv.DictReader(handle)]
+
+
 def double_values(source_path, output_path):
-    result = pd.read_csv(source_path)
-    result["value"] *= 2
-    result.to_csv(output_path, index=False)
-    return result
+    with open(source_path, newline="") as src, open(output_path, "w", newline="") as dst:
+        reader = csv.DictReader(src)
+        writer = csv.DictWriter(dst, fieldnames=["id", "value"])
+        writer.writeheader()
+        values = []
+        for row in reader:
+            doubled = int(row["value"]) * 2
+            values.append(doubled)
+            writer.writerow({"id": row["id"], "value": doubled})
+    return values
 
 
 doubled = dc.fetch_and_transform(
-    "doubled.csv", double_values, pd.read_csv, "records.csv", url,
+    "doubled.csv", double_values, load_values, "records.csv", url,
     cache_root=cache_root,
 )
-print(doubled["value"].tolist())
+print(doubled)
 ```
 
 ```text
@@ -159,27 +168,6 @@ except dc.FileValidationError as error:
 
 ```text
 mismatch: True
-```
-
-## SQLite caches
-
-```python
-with closing(dc.db_from_dataframes_with_absolute_path(
-    root / "direct.db", {"records": frame},
-    table_names_to_primary_keys={"records": "id"},
-)) as connection:
-    count = connection.execute("SELECT COUNT(*) FROM records").fetchone()[0]
-
-connection = dc.connect_if_correct_version(root / "direct.db", 1, read_only=True)
-assert connection is not None
-with closing(connection):
-    ro_count = connection.execute("SELECT COUNT(*) FROM records").fetchone()[0]
-assert dc.connect_if_correct_version(root / "absent.db", 1) is None
-print("rows:", count, ro_count)
-```
-
-```text
-rows: 2 2
 ```
 
 ## `Cache` object

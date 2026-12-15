@@ -13,12 +13,21 @@ from packaging.specifiers import SpecifierSet
 import pytest
 
 
-def test_pandas_three_is_an_unconditional_runtime_dependency():
+def test_pandas_is_optional_html_extra_only():
     dependencies = [Requirement(value) for value in requires("datacache")]
-    pandas_dependencies = [item for item in dependencies if item.name == "pandas"]
-    assert len(pandas_dependencies) == 1
-    dependency = pandas_dependencies[0]
-    assert dependency.marker is None
+    base_pandas = [
+        item for item in dependencies
+        if item.name == "pandas" and item.marker is None
+    ]
+    assert base_pandas == []
+    html_pandas = [
+        item for item in dependencies
+        if item.name == "pandas"
+        and item.marker is not None
+        and item.marker.evaluate({"extra": "html"})
+    ]
+    assert len(html_pandas) == 1
+    dependency = html_pandas[0]
     assert "2.3.3" not in dependency.specifier
     for version in ("3.0.0", "3.1.0", "3.99.0"):
         assert version in dependency.specifier
@@ -35,8 +44,8 @@ def test_tqdm_is_an_unconditional_runtime_dependency():
     assert "4.63.0" not in dependency.specifier
 
 
-def test_progress_extra_remains_a_compatible_alias():
-    assert "progress" in metadata("datacache").get_all("Provides-Extra", [])
+def test_empty_progress_extra_is_removed():
+    assert "progress" not in metadata("datacache").get_all("Provides-Extra", [])
 
 
 def test_python_support_metadata_has_no_future_upper_bound():
@@ -51,7 +60,7 @@ def test_python_support_metadata_has_no_future_upper_bound():
 
 
 def test_sdist_includes_test_package_and_helpers_for_pytest(tmp_path):
-    """Regression test for #164: sdist must include tests/__init__.py and tests/_db_helpers.py."""
+    """Regression test for #164: sdist must include tests/__init__.py for pytest collection."""
     repo_root = Path(__file__).resolve().parent.parent
     if not (repo_root / "pyproject.toml").is_file() or not (repo_root / "MANIFEST.in").is_file():
         pytest.skip("source tree metadata not present in this installation")
@@ -96,7 +105,6 @@ def test_sdist_includes_test_package_and_helpers_for_pytest(tmp_path):
     with tarfile.open(tarball_path, "r:gz") as archive:
         members = archive.getnames()
         assert any(name.endswith("/tests/__init__.py") for name in members)
-        assert any(name.endswith("/tests/_db_helpers.py") for name in members)
         extract_dir = tmp_path / "unpacked"
         extract_dir.mkdir()
         extract_kwargs = (

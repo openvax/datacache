@@ -1,13 +1,15 @@
 # Shared storage referenced by several consumers (#95)
 
-Status: exploratory; implementation is gated. Assessed 2026-10-19.
+Status: closed (consumer-owned reference policy retained). Assessed 2026-10-19; re-assessed 2026-12-15.
 
-Keep reference ownership and cleanup in consumers for now. PyEnsembl has a
-working object/reference lifecycle. The other examined consumers establish a
-need for shared bytes, but do not yet demonstrate a second adoption of the same
-reference-aware cleanup protocol. This investigation adds no storage API,
-reference format, migration, or deletion behavior. Keep #95 open until the
-adoption gate below is satisfied.
+Keep reference ownership and cleanup in consumers. Across both the October 2026
+and December 2026 ecosystem audits, PyEnsembl remains the only consumer with an
+external-reference orphan-pruning protocol. Newer cache-retention implementations
+(such as `oncoref`) and per-store CLI pruners (`orfdata`, `mhcflurry`, `hitlist`,
+`vaxrank`) rely on package-pinned manifests, overlay chains, or generation
+pruning rather than cross-consumer external reference inventories. Because the
+adoption gate below is not met, #95 is closed with consumer-owned reference
+policy as the settled architecture.
 
 ## Evidence from existing consumers
 
@@ -19,6 +21,8 @@ possible future use of those projects.
 | [PyEnsembl shared DNA](https://github.com/openvax/pyensembl/blob/bedb380/pyensembl/genome_fasta_cache.py), with the [adoption and validation contract in PR #401](https://github.com/openvax/pyensembl/pull/401) | Canonical objects use caller-defined biological identity and semantic placement. Per-release references protect objects from explicit orphan pruning. Writers lock one object; reference updates coordinate briefly. Registered reads take no locks and write nothing. | Confirmed first consumer. `_register`, `_reference_manifests`, `_owned_objects`, and `prune_genome_fastas` implement the lifecycle that might eventually be shared. Biological identity and path construction must remain application-owned. |
 | [Osteosarc cache](https://github.com/iskandr/osteosarc/blob/ded74a7eaac74f1cd9d617c2c2bf26a0c5644afc/osteosarc/cache.py) | Stores shared bytes under `objects/sha256`, with immutable snapshot receipts and package-owned URL records. `_store` publishes objects; `path` checks recorded content. `prune_own` ages private digest/derived records, rather than implementing a shared-object liveness inventory. Refresh preserves old snapshot objects. | Candidate consumer, not an adoption proof. Receipts describe what was acquired, but this module does not supply the attach/detach and full-inventory orphan pruning protocol that PyEnsembl could share with it. A snapshot-retention policy would need to be stated first. |
 | [Vaxrank test-data acquisition](https://github.com/openvax/vaxrank/blob/0c3bb1dce1aa7c8a9c235e23e12764b047d52b8a/vaxrank/download_test_data.py) | The custom-manifest path uses digest-named objects through DataCache, verifies hashes and sizes, and can export independent copies into an atomically published output directory. The default bundled-data path is separate. | Adjacent reuse, not a second reference-aware consumer. Exported copies do not depend on retaining the source cache object. The examined acquisition module has no shared-object attach/detach or orphan-pruning interface. |
+| `oncoref` cache retention (`oncoref/cache_retention.py`, December 2026 audit) | Bounded read-only inventory and conservative `dry_run=True` pruning across five cache families (`bundle`, `source`, `reference`, `sequence`, `species`) with active-lock skipping, symlink guards, hard-link `(st_dev, st_ino)` byte accounting, and transitive overlay-base retention (`overlay_manifest.json`). | Retains objects from in-code package pins and overlay links rather than an external cross-consumer attach/detach inventory under dual locks. Does not duplicate PyEnsembl's reference protocol. |
+| `orfdata`, `mhcflurry`, `hitlist`, and `vaxrank` CLIs (December 2026 audit) | Use per-store generation or release cleanup (`datacache.cli.prune_root`, `prune_bundles`, or package-local release deletion). | Per-store generation pruning already exists in DataCache (`prune_bundles` / `datacache prune`); none require external cross-store reference manifests. |
 
 The [integration guide](../../docs/integration.md#shared-openvax-cache)
 describes a shared cache layout; a common directory name alone does not define

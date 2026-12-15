@@ -13,7 +13,7 @@
 """Download, verify and cache files and datasets.
 
 Public names are imported from their submodules on first access (PEP 562), so
-``import datacache`` loads no HTTP, SQLite or file-locking code until a name
+``import datacache`` loads no HTTP or file-locking code until a name
 that needs it is used. ``from datacache import fetch_file``,
 ``datacache.fetch_file`` and ``datacache.download`` work as before.
 """
@@ -38,10 +38,6 @@ if TYPE_CHECKING:
         get_cache_root,
         get_data_dir,
         resolve_cache_dir,
-    )
-    from .database_helpers import (
-        connect_if_correct_version,
-        db_from_dataframes_with_absolute_path,
     )
     from .download import (
         expected_path,
@@ -88,8 +84,6 @@ EXPORT_MODULES = {
     'get_cache_root': 'common',
     'get_data_dir': 'common',
     'resolve_cache_dir': 'common',
-    'connect_if_correct_version': 'database_helpers',
-    'db_from_dataframes_with_absolute_path': 'database_helpers',
     'expected_path': 'download',
     'fetch_and_transform': 'download',
     'fetch_bytes': 'download',
@@ -150,8 +144,6 @@ __all__ = [
     'InsufficientSpaceError',
     'validate_file',
     'fetch_and_transform',
-    'db_from_dataframes_with_absolute_path',
-    'connect_if_correct_version',
     'ensure_dir',
     'get_data_dir',
     'get_cache_root',

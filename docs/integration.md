@@ -6,9 +6,9 @@ compatibility promises.
 
 See the [API reference](api.md) for signatures, defaults, return values, and errors.
 
-Use the public `Cache`, `fetch_file`, inspection, registry and database APIs
-for new integrations. Private helpers can change between releases, except the
-compatibility entry points named under
+Use the public `Cache`, `fetch_file`, inspection, registry and materialization
+APIs for new integrations. Private helpers can change between releases, except
+the compatibility entry points named under
 [notes for specific libraries](#notes-for-specific-libraries).
 
 ## Recommended contracts
@@ -25,12 +25,10 @@ compatibility entry points named under
 5. Forward `timeout`, retry settings, `progress_callback`, and `show_progress`
    where your library exposes downloads. Keep logging configuration in the
    top-level application.
-6. Use database versions to identify data/schema changes. Close connections
-   when finished; use separate connections for independent concurrent work.
-7. Let original network and filesystem exceptions propagate, or retain them
+6. Let original network and filesystem exceptions propagate, or retain them
    as causes when adding domain-specific context. `FileValidationError.path`
    and `.reason` provide structured validation details.
-8. Use `install_archive` when a released tar file owns a directory tree. Treat
+7. Use `install_archive` when a released tar file owns a directory tree. Treat
    only `inspect_archive(...).status == "available"` as installed and resolve
    member paths from the returned bundle directory, never from the store.
 
@@ -73,29 +71,23 @@ cheaply; those are loaded only by the functions that need them.
 
 ## Compatibility and scope
 
-Existing positional download and database arguments remain supported. New
+Existing positional download arguments remain supported. New
 settings are keyword-only. Filename normalization and archive-selection rules
 remain compatible; see the [download reference](downloads.md).
 
-Cache hits preserve existing bytes, names, schemas, versions, and permissions.
-New-build validation runs only when a database actually needs rebuilding.
-The [upgrade guide](data.md#upgrading-existing-caches) explains legacy source
-reuse and deliberate repair of previously corrupted data. Optional
+Cache hits preserve existing bytes, names, and permissions. Optional
 `make_file_readable` maintenance lets file owners share selected old `0600`
 files without changing them during normal cache access.
 
-DataCache requires `pandas>=3,<4` on Python 3.11 or newer. CI tests current
-pandas 3.x across Python 3.11–3.14 and the pandas 3.0.0 minimum on Python 3.11.
-The pandas baseline does not change existing cache filenames or SQLite schemas;
-complete caches remain reusable without rebuilding them. DataFrame conversion
-supports pandas 3's inferred string dtype and nullable scalars without mutating
-the caller's data.
+DataCache requires Python 3.11 or newer (CI tests Python 3.11–3.14) and has no
+`pandas` or `numpy` dependency in its base install. Optional HTML-table-to-CSV
+conversion requires `datacache[html]` (`pandas>=3,<4` and `lxml`).
 
-DataCache caches by path or database version, not by tracking remote content
-changes. Refreshing a URL does not invalidate arbitrary downstream artifacts.
-Libraries own dataset versions and their dependency relationships.
+DataCache caches by path, not by tracking remote content changes. Refreshing a
+URL does not invalidate arbitrary downstream artifacts. Libraries own dataset
+versions and their dependency relationships.
 
-tqdm is installed by default; enable displays with `show_progress=True`. HTML
+`tqdm` is installed by default; enable displays with `show_progress=True`. HTML
 table conversion requires the `html` extra. The library does not install
 logging handlers or change the process umask. Download retry counts and waits
 are bounded, while `timeout` limits connection/read inactivity per attempt,
@@ -105,13 +97,12 @@ Use [versioned bundles](bundles.md) when named files must be installed together,
 or [archive installation](archives.md) when a tar archive defines the complete
 tree. Both work on Linux, macOS and Windows; resumable downloads need POSIX.
 Individual atomic downloads do not provide multi-file transactions or distributed
-locking. Unhandled termination can leave staging files behind. SQLite operations depend on
-SQLite's filesystem locking and journaling. New database publication needs
-hard-link support. Validate deployment-specific network filesystems and ACL
-requirements in the consuming application.
+locking. Unhandled termination can leave staging files behind. Validate
+deployment-specific network filesystems and ACL requirements in the consuming
+application.
 
 The runnable [offline example](https://github.com/openvax/datacache/blob/master/examples/basic_usage.py) exercises the public
-download, transform, inspection, CSV, and database APIs together.
+download, transform, and inspection APIs together.
 
 ## Notes for specific libraries
 

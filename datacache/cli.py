@@ -20,11 +20,9 @@ stay instantaneous.
 import json
 import os
 from pathlib import Path
-import sys
 
 from .cli_help import (
     HelpArgumentParser,
-    color_enabled,
     enable_argcomplete,
     style_table_header,
 )
@@ -55,10 +53,6 @@ _KNOWN_PACKAGES = (
     ("mhcgnomes", ("MHCGNOMES_DATA_CACHE",), False, ("platform:mhcgnomes",)),
     ("pepdata", (), False, ("platform:pepdata",)),
 )
-
-
-def _use_color(stream=None):
-    return color_enabled(sys.stdout if stream is None else stream)
 
 
 def _display_path(path):

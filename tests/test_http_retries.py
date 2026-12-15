@@ -12,7 +12,6 @@ import stat
 import threading
 from time import sleep as real_sleep
 
-import numpy as np
 import pytest
 import requests
 from urllib3 import exceptions as urllib3_errors
@@ -181,9 +180,13 @@ def test_configurable_backoff_is_capped(http_server, tmp_path, waits, retry_back
     assert len(server.requests) == 5
 
 
-@pytest.mark.parametrize("number", [Fraction, np.float32], ids=["fraction", "numpy-float32"])
+@pytest.mark.parametrize("number_kind", ["fraction", "numpy-float32"])
 @pytest.mark.parametrize("option", ["retry_backoff", "retry_max_delay"])
-def test_real_valued_delays_work_with_actual_sleep(http_server, tmp_path, monkeypatch, number, option):
+def test_real_valued_delays_work_with_actual_sleep(http_server, tmp_path, monkeypatch, number_kind, option):
+    if number_kind == "fraction":
+        number = Fraction
+    else:
+        number = pytest.importorskip("numpy").float32
     server = http_server({"status": 504}, {"status": 504}, {})
     options = dict(retry_backoff=0.001, retry_max_delay=0.002)
     options[option] = number("0.001")

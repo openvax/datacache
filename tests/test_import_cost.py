@@ -87,16 +87,16 @@ def test_names_that_do_not_open_databases_load_no_network_or_storage_modules(cod
     assert set(modules_imported_by(code)) & NETWORK_AND_STORAGE_MODULES == set()
 
 
-def test_database_names_import_their_submodule_on_first_use():
+def test_download_names_import_their_submodule_on_first_use():
     # Positive control: the checks above see modules that the code imports.
-    imported = modules_imported_by("from datacache import connect_if_correct_version")
-    assert "datacache.database_helpers" in imported
+    imported = modules_imported_by("from datacache import fetch_file")
+    assert "datacache.download" in imported
 
 
-def test_download_module_still_exposes_pandas_and_requests():
-    import pandas
+def test_download_module_lazily_exposes_requests_only():
     import requests
-    assert download.pd is pandas
     assert download.requests is requests
+    with pytest.raises(AttributeError):
+        download.pd
     with pytest.raises(AttributeError):
         download.not_an_attribute

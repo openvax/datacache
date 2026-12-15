@@ -10,7 +10,6 @@ import urllib.request
 from uuid import UUID
 import zipfile
 
-import pandas as pd
 import pytest
 
 from datacache import common, decompress, download, fetch_file, staging, streaming
@@ -125,7 +124,12 @@ def test_inferred_html_is_not_converted_from_query_text(monkeypatch, decoration,
     def reject_parser(*args, **kwargs):
         pytest.fail("inferred HTML must not require an HTML parser")
 
-    monkeypatch.setattr(download.pd, "read_html", reject_parser)
+    try:
+        import pandas as pd
+    except ImportError:
+        pass
+    else:
+        monkeypatch.setattr(pd, "read_html", reject_parser)
     kwargs = dict(decompress=decompress, expected_sha256=hashlib.sha256(html).hexdigest())
     path = Path(fetch_file(url, **kwargs))
     assert path.name == common.build_local_filename(url, decompress=decompress)
@@ -137,11 +141,12 @@ def test_inferred_html_is_not_converted_from_query_text(monkeypatch, decoration,
 
 @pytest.mark.parametrize("output_argument", ["filename", "destination"])
 def test_explicit_csv_conversion_ignores_query_text(tmp_path, monkeypatch, output_argument):
+    pd = pytest.importorskip("pandas")
     html = b"<table><tr><td>fixture</td></tr></table>"
     frame = pd.DataFrame({"value": [1]})
     expected = frame.to_csv(index=False).encode()
     serve(monkeypatch, html)
-    monkeypatch.setattr(download.pd, "read_html", lambda *a, **kw: [frame])
+    monkeypatch.setattr(pd, "read_html", lambda *a, **kw: [frame])
     output = tmp_path / "table.csv" if output_argument == "destination" else "table.csv"
     path = fetch_file(
         "https://host/table.html?filename=source.html#raw", **{output_argument: output},
@@ -153,8 +158,9 @@ def test_explicit_csv_conversion_ignores_query_text(tmp_path, monkeypatch, outpu
 def output_source(monkeypatch):
     def prepare(kind):
         if kind == "html":
+            pd = pytest.importorskip("pandas")
             frame = pd.DataFrame({"value": [1]})
-            monkeypatch.setattr(download.pd, "read_html", lambda *a, **kw: [frame])
+            monkeypatch.setattr(pd, "read_html", lambda *a, **kw: [frame])
             serve(monkeypatch, b"<table>fixture</table>")
             return "https://host/table.html", frame.to_csv(index=False).encode()
         serve(monkeypatch, CONTENTS if kind == "raw" else archive_bytes(kind))
@@ -208,6 +214,7 @@ def test_new_files_use_normal_creation_permissions(
 def test_csv_contents_remain_private_until_validated(
         tmp_path, monkeypatch, output_source, existing_mode, failure):
     url, expected = output_source("html")
+    pd = pytest.importorskip("pandas")
     destination = tmp_path / "private.csv"
     if existing_mode is not None:
         destination.write_bytes(b"old private data")
@@ -429,3 +436,21 @@ def test_staging_collisions_do_not_overwrite_unrelated_files(tmp_path, monkeypat
         assert destination.read_bytes() == CONTENTS
         assert set(tmp_path.iterdir()) == {collision, destination}
     assert collision.read_bytes() == b"unrelated file"
+
+
+def test_html_conversion_without_pandas_gives_actionable_install_error(tmp_path, monkeypatch):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def no_pandas(name, *args, **kwargs):
+        if name == "pandas" or name.startswith("pandas."):
+            raise ImportError("No module named 'pandas'")
+        return real_import(name, *args, **kwargs)
+
+    serve(monkeypatch, b"<table><tr><td>1</td></tr></table>")
+    monkeypatch.setattr(builtins, "__import__", no_pandas)
+    with pytest.raises(ImportError, match=r'datacache\[html\]'):
+        fetch_file("https://host/table.html", destination=tmp_path / "table.csv")
+    assert not (tmp_path / "table.csv").exists()
+    assert not list(tmp_path.glob(".datacache-*"))

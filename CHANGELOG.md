@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.0.0
+
+### Breaking changes
+- Remove the SQLite database builder modules (`database`, `database_table`,
+  `database_helpers`, `database_types`) and top-level exports
+  `db_from_dataframes_with_absolute_path` and `connect_if_correct_version`
+  (#26). The sole library consumer (`pyensembl>=2.46.0`) now owns its SQLite
+  builder directly while preserving the existing `_datacache_metadata` table
+  format for on-disk caches.
+- Drop `pandas` from base runtime dependencies; move `pandas>=3,<4` into the
+  optional `html` extra (`pip install "datacache[html]"`) used only by
+  HTML-table-to-CSV conversion, raising an actionable `ImportError` if
+  unavailable.
+- Remove the deprecated `use_wget_if_available` parameter from `fetch_file`
+  and `Cache.fetch`, the dead `download.pd` lazy attribute, the empty
+  `progress` optional extra, and unused `cli._use_color`.
+
+### Design & documentation
+- Close shared-storage reference-counting assessment (#95) with the December
+  2026 ecosystem audit in `notes/design/shared-storage.md`, confirming that
+  consumers retain their own reference policy.
+
 ## 1.42.4
 
 - Protect replacement files when deleting an older URL (#181). Reject
