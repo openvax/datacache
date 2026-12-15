@@ -195,7 +195,7 @@ def test_local_build_publishes_portable_bundle_without_volume_links_or_exclusive
     monkeypatch.setattr(os, 'link', local_only(real_link))
     monkeypatch.setattr(filesystem, 'rename_noreplace', local_only(real_rename))
     source = local / 'records.csv'
-    source.write_text('id\n42\n')
+    source.write_bytes(b'id\n42\n')
     sources = {'records.csv': {'path': source, 'sha256': sha256(source.read_bytes()).hexdigest()}}
     store = volume / 'annotation'
     outputs = {'annotation.bin': {}}
