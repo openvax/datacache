@@ -19,7 +19,6 @@ explain the longer workflows and compatibility guarantees.
 | Offline and progress policy | [OfflineError](#datacache.OfflineError), [OFFLINE_ENV_KEYS](#datacache.OFFLINE_ENV_KEYS), [is_offline](#datacache.is_offline), [offline_source](#datacache.offline_source), [require_online](#datacache.require_online), [NO_PROGRESS_ENV_KEYS](#datacache.NO_PROGRESS_ENV_KEYS), [should_show_progress](#datacache.should_show_progress) |
 | Integrity and inspection | [validate_file](#datacache.validate_file), [inspect_file](#datacache.inspect_file), [inspect_files](#datacache.inspect_files), [plan_fetch](#datacache.plan_fetch) |
 | Results and exceptions | [FileInspection](#datacache.FileInspection), [CacheInspection](#datacache.CacheInspection), [FetchPlan](#datacache.FetchPlan), [FileValidationError](#datacache.FileValidationError), [InsufficientSpaceError](#datacache.InsufficientSpaceError), [CannotResume](#datacache.CannotResume) |
-| SQLite | [db_from_dataframes_with_absolute_path](#datacache.db_from_dataframes_with_absolute_path), [connect_if_correct_version](#datacache.connect_if_correct_version) |
 | Cache object | [Cache](#datacache.Cache), [fetch](#datacache.Cache.fetch), [local_filename](#datacache.Cache.local_filename), [local_path](#datacache.Cache.local_path), [exists](#datacache.Cache.exists), [inspect](#datacache.Cache.inspect), [plan_fetch](#datacache.Cache.plan_fetch), [make_readable](#datacache.Cache.make_readable), [delete_url](#datacache.Cache.delete_url), [delete_all](#datacache.Cache.delete_all) |
 | Complete archive trees | [install_archive](#datacache.install_archive), [inspect_archive](#datacache.inspect_archive), [ArchiveInspection](#datacache.ArchiveInspection) |
 | Versioned file bundles | [install_bundle](#datacache.install_bundle), [inspect_bundle](#datacache.inspect_bundle), [BundleInspection](#datacache.BundleInspection), [VersionedDatasetRegistry](#datacache.VersionedDatasetRegistry) |
@@ -100,17 +99,6 @@ explain the longer workflows and compatibility guarantees.
 ::: datacache.InsufficientSpaceError
 
 ::: datacache.CannotResume
-
-## SQLite
-
-All database builders return an open `sqlite3.Connection` owned by the caller
-(opened with `check_same_thread=False`). Use `contextlib.closing` or call
-`.close()` explicitly. See the [data guide](data.md#reuse-and-replacement) for
-locking, symlink, type mapping, and filesystem requirements.
-
-::: datacache.db_from_dataframes_with_absolute_path
-
-::: datacache.connect_if_correct_version
 
 ## Cache object
 

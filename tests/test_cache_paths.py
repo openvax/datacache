@@ -5,7 +5,6 @@ from pathlib import Path
 import stat
 import sys
 
-import pandas as pd
 import platformdirs
 import platformdirs.macos
 import platformdirs.unix
@@ -64,7 +63,7 @@ def test_delete_all_rejects_missing_parent_before_resolving_dotdot(tmp_path):
 
 @pytest.mark.parametrize("location", ["root", "filename", "absolute-filename"])
 @pytest.mark.parametrize("absolute_root", [False, True])
-def test_database_paths_follow_symlinks_before_parent_components(
+def test_cache_paths_follow_symlinks_before_parent_components(
         tmp_path, monkeypatch, location, absolute_root):
     monkeypatch.chdir(tmp_path)
     cache_directory = tmp_path / "cache"
@@ -73,28 +72,30 @@ def test_database_paths_follow_symlinks_before_parent_components(
     target.mkdir(parents=True)
     (cache_directory / "link").symlink_to(target, target_is_directory=True)
     root = cache_directory if absolute_root else Path("cache")
-    filename = "records.db"
+    filename = "records.txt"
     if location == "root":
         root = root / "link" / ".."
     elif location == "filename":
-        filename = "link/../records.db"
+        filename = "link/../records.txt"
     else:
-        filename = str(cache_directory / "link" / ".." / "records.db")
+        filename = str(cache_directory / "link" / ".." / "records.txt")
     cache = Cache(cache_root=root)
-    expected = target.parent / "records.db"
-    wrong = cache_directory / "records.db"
+    expected = target.parent / "records.txt"
+    wrong = cache_directory / "records.txt"
 
-    from ._db_helpers import db_from_dataframe
-    connection = db_from_dataframe(filename, "records", pd.DataFrame({"value": ["correct location"]}), subdir=cache.subdir, cache_root=cache.cache_directory_path)
-    try:
-        assert connection.execute("select value from records").fetchall() == [("correct location",)]
-        assert expected.is_file()
-        assert not wrong.exists()
-    finally:
-        connection.close()
+    resolved = Path(
+        common.resolve_path(
+            filename,
+            subdir=cache.subdir,
+            cache_root=cache.cache_directory_path,
+        )
+    )
+    resolved.write_text("correct location")
+    assert expected.read_text() == "correct location"
+    assert not wrong.exists()
 
     if location == "root":
-        assert cache.inspect(filename="records.db").status == "available"
+        assert cache.inspect(filename="records.txt").status == "available"
         cache.delete_all()
         assert not expected.exists()
         assert not wrong.exists()

@@ -25,7 +25,6 @@ readme = "README.md"
 dynamic = ["version"]
 dependencies = [
     "argcomplete>=3,<4",
-    "pandas>=3,<4",
     "platformdirs>=3.0",
     "requests>=2.5.1",
     "filelock>=3.13",
@@ -33,10 +32,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Compatibility alias: tqdm is now installed with the base package.
-progress = []
-html = ["lxml>=4.9"]
-test = ["pytest>=7", "pytest-cov>=7", "ruff", "ty>=1.1,<2", "pandas-stubs>=3,<4", "lxml>=4.9"]
+html = ["pandas>=3,<4", "lxml>=4.9"]
+test = ["pytest>=7", "pytest-cov>=7", "ruff", "ty>=1.1,<2", "pandas>=3,<4", "pandas-stubs>=3,<4", "lxml>=4.9"]
 
 [project.scripts]
 datacache = "datacache.cli:run"

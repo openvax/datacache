@@ -62,15 +62,7 @@ logger = logging.getLogger(__name__)
 
 
 def __getattr__(name):
-    """Keep download.pd and download.requests, now imported only when needed.
-
-    pandas and requests are imported inside the functions that use them, so
-    importing datacache stays fast. Existing references to these module
-    attributes, such as test patches, still reach the same modules.
-    """
-    if name == "pd":
-        import pandas
-        return pandas
+    """Lazily expose ``download.requests`` so importing datacache stays fast."""
     if name == "requests":
         import requests
         return requests
@@ -452,7 +444,6 @@ def fetch_file(
         subdir=None,
         force=False,
         timeout=None,
-        use_wget_if_available=None,
         chunk_size=DEFAULT_CHUNK_SIZE,
         progress_callback=None,
         *,
@@ -523,11 +514,6 @@ def fetch_file(
     timeout : float or (float, float), optional
         Per-attempt connect/read timeout in seconds. The default None waits
         indefinitely. HTTP(S) also accepts a Requests (connect, read) tuple.
-
-    use_wget_if_available : bool, optional
-        Deprecated and ignored. datacache now always uses its streaming Python
-        downloader (which handles http(s) and ftp); the legacy `wget` path was
-        removed. Passing this argument emits a DeprecationWarning.
 
     chunk_size : int, optional
         Number of bytes to stream from the server to disk at a time.
@@ -743,12 +729,6 @@ def fetch_file(
     reject_empty = not allow_empty and expected_size != 0
     # Query/fragment text in an inferred cache key is not an output-format request.
     explicit_output = destination is not None or bool(filename)
-    if use_wget_if_available is not None:
-        warnings.warn(
-            "use_wget_if_available is deprecated and ignored; datacache now always "
-            "uses its streaming Python downloader (handles http(s) and ftp).",
-            DeprecationWarning,
-            stacklevel=2)
     full_path = expected_path(
         download_url, filename, decompress, subdir,
         destination=destination, cache_root=cache_root)

@@ -184,7 +184,13 @@ def download_and_decompress_if_necessary(
                     with gzip.GzipFile(tmp_path) as src, open(staged_path, "wb") as dst:
                         copy_with_progress(src, dst, show_progress, max_bytes=max_bytes)
                 else:
-                    import pandas as pd
+                    try:
+                        import pandas as pd
+                    except ImportError as error:
+                        raise ImportError(
+                            "HTML table conversion requires optional dependencies; "
+                            'install them with `pip install "datacache[html]"`'
+                        ) from error
                     df = pd.read_html(tmp_path, header=0)[0]
                     df.to_csv(staged_path, sep=',', index=False, encoding='utf-8')
                 if reject_empty and os.path.getsize(staged_path) == 0:

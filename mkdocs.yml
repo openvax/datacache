@@ -51,7 +51,7 @@ nav:
 - Home: index.md
 - Common tasks:
   - Download and inspect files: downloads.md
-  - Read tables and build SQLite caches: data.md
+  - Transform downloaded files: data.md
   - Share a cache: shared-caches.md
   - Report progress: progress.md
 - Versioned datasets:

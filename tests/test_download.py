@@ -155,15 +155,6 @@ def test_fetch_subdirs(tmp_path, monkeypatch):
     assert other_path != path
 
 
-def test_use_wget_if_available_is_deprecated(isolated_cache):
-    # The legacy wget path was removed; passing the argument is accepted for
-    # backwards compatibility but warns and is otherwise ignored.
-    url = _write_gz(isolated_cache / "w.fa.gz", "ACGT\n")
-    with pytest.warns(DeprecationWarning, match="use_wget_if_available is deprecated"):
-        path = fetch_file(url, filename="w.fa.gz", decompress=True, use_wget_if_available=True)
-    assert path.endswith("w.fa")
-
-
 def test_fetch_decompress_zip_matches_member_names_ignoring_case(isolated_cache, caplog):
     archive = isolated_cache / "cased.zip"
     with zipfile.ZipFile(str(archive), "w") as z:

@@ -56,7 +56,12 @@ def test_private_helper_preserves_legacy_html_with_query_or_fragment(tmp_path, m
     def reject_parser(*args, **kwargs):
         pytest.fail("legacy query/fragment URL must retain HTML")
 
-    monkeypatch.setattr(download.pd, "read_html", reject_parser)
+    try:
+        import pandas as pd
+    except ImportError:
+        pass
+    else:
+        monkeypatch.setattr(pd, "read_html", reject_parser)
     decompress.download_and_decompress_if_necessary(str(destination), url)
     assert destination.read_bytes() == payload
 

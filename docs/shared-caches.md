@@ -114,8 +114,7 @@ the cache administrator configure the intended group and directory access.
 
 Replacing a downloaded file preserves its existing read/write/execute bits.
 It creates a new inode, so existing ownership, ACLs, and extended attributes
-are not copied. Existing SQLite databases rebuild transactionally in place
-and retain their inode and permissions.
+are not copied.
 
 ## Files already downloaded as `0600`
 
@@ -157,11 +156,9 @@ files. A readable file inside an inaccessible parent is still inaccessible.
 | `inaccessible` / `PermissionError` | File mode, owning group, ACLs, and traversal permissions on every parent |
 | File is present but `corrupt` | Expected hash/size, file type, and whether a previous tool wrote incomplete data |
 | Cache root is `available` but not `verified` | Every required file needs a trusted SHA-256 expectation to mark the inventory verified |
-| Read-only cache can be read but cannot refresh | Refresh requires write access to the destination directory; database rebuilds also need SQLite journal access |
+| Read-only cache can be read but cannot refresh | Refresh requires write access to the destination directory |
 | Old private files stay private after refresh | Existing file modes are preserved; adjust the selected files explicitly |
-| Previously generated SQLite numbers are wrong | Rebuild from source with a new version or `overwrite=True` |
 
 An intact downloaded file can be reused from a read-only installation.
-For SQLite, use `connect_if_correct_version(path, version, read_only=True)`.
 Keep published releases in distinct versioned directories when readers must
 continue using a stable release while another one is being prepared.

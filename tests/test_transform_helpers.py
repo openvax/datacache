@@ -6,12 +6,9 @@ import logging
 import os
 from pathlib import Path
 import re
-import sqlite3
 import stat
 
 import pytest
-
-import pandas as pd
 
 from datacache import common, fetch_and_transform
 

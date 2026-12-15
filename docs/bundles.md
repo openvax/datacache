@@ -3,8 +3,8 @@
 `VersionedDatasetRegistry` gives libraries a common way to resolve pinned data
 versions, install their files together, and inspect them offline. Dataset names,
 versions, URLs, and biological interpretation belong to the caller. DataCache
-owns the transfer, verification, and publication. Existing `Cache` and database
-APIs work independently; adopting a registry is optional.
+owns the transfer, verification, and publication. Existing `Cache` and
+`fetch_file` APIs work independently; adopting a registry is optional.
 
 Names such as `source_directory`, `datasets` and the `trusted_*` checksums in
 the examples stand for your own values.
@@ -349,7 +349,7 @@ progress, disk-space and partial-discard details.
 
 <a id="adopting-from-downstream-libraries"></a>
 The [runnable offline example](https://github.com/openvax/datacache/blob/master/examples/versioned_datasets.py)
-demonstrates single-file, paired-file and multi-file registries, generated
-SQLite indices, shared reuse, and inspection with all upstream sources removed.
+demonstrates single-file, paired-file and multi-file registries, shared reuse,
+and inspection with all upstream sources removed.
 Notes for specific OpenVax libraries are in
 [integrating a consuming library](integration.md#notes-for-specific-libraries).

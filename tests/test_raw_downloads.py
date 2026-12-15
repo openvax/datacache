@@ -86,7 +86,12 @@ def test_raw_html_does_not_invoke_parser(tmp_path, monkeypatch):
     source.write_bytes(b'<!doctype html><p>No table to convert</p>')
     def fail(*args, **kwargs):
         pytest.fail('raw mode attempted HTML conversion')
-    monkeypatch.setattr(download.pd, 'read_html', fail)
+    try:
+        import pandas as pd
+    except ImportError:
+        pass
+    else:
+        monkeypatch.setattr(pd, 'read_html', fail)
     path = fetch_file(source.as_uri(), destination=tmp_path / 'result.csv', raw=True)
     assert Path(path).read_bytes() == source.read_bytes()
 

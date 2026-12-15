@@ -1,8 +1,8 @@
 # DataCache
 
 Download a dataset once, verify its contents, and reuse the local file on later
-runs. DataCache also manages pinned bundles, archive trees and SQLite caches
-for applications such as PyEnsembl.
+runs. DataCache also manages pinned bundles, archive trees and derived-artifact
+materialization for applications such as PyEnsembl.
 
 ## Install
 
@@ -97,7 +97,7 @@ Pick by what you need:
 | Several files that belong together, pinned per version | `VersionedDatasetRegistry` ([guide](bundles.md)) | Their paths, in one bundle |
 | A tar archive unpacked into a directory | `VersionedArchiveRegistry` ([guide](archives.md)) | The unpacked directory |
 | Files your own code builds from downloads | `materialize()` ([guide](materialization.md)) | The built files' paths |
-| Tables or SQLite databases | `fetch_csv_dataframe()`, `db_from_dataframe()` ([guide](data.md)) | A DataFrame or a connection |
+| One transformed file built from a single download | `fetch_and_transform()` ([guide](data.md)) | Result returned by your loader |
 
 Installed files can be checked offline without changing them: `inspect_file()`
 for a file, `inspect()` on a dataset or archive registry, and
