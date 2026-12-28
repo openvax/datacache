@@ -11,6 +11,105 @@ import tempfile
 
 from .integrity import FileValidationError
 
+CLONE_UNSUPPORTED_ERRNOS = frozenset(
+    code for name in (
+        'EXDEV', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL',
+        'ENOTTY', 'ENOSYS', 'EPERM', 'ETXTBSY',
+    )
+    if (code := getattr(errno, name, None)) is not None
+)
+
+# Linux ioctl request code _IOW(0x94, 9, int) from <linux/fs.h>.
+_LINUX_FICLONE = 0x40049409
+# macOS <sys/clonefile.h> flag: create destination owned by the caller.
+_DARWIN_CLONE_NOOWNERCOPY = 0x0002
+
+
+def clone_file(source_fd, destination, *, mode=0o600):
+    """Create a copy-on-write clone of open regular file ``source_fd`` at ``destination``.
+
+    Uses macOS APFS ``fclonefileat(2)`` or Linux ``FICLONE`` ``ioctl(2)`` so
+    staged files share on-disk data blocks with the source while keeping
+    completely independent inodes and copy-on-write isolation. Never overwrites
+    an existing destination entry.
+
+    Parameters
+    ----------
+    source_fd : int
+        Open file descriptor referring to a readable regular file.
+    destination : str or os.PathLike
+        Path to a non-existent destination file inside an existing directory.
+    mode : int, optional
+        POSIX permission bits applied to the newly cloned file so read-only,
+        executable, or group/world bits from the source are not inherited into
+        private staging. Default is ``0o600``.
+
+    Raises
+    ------
+    ValueError
+        If ``destination`` is empty or contains an embedded null byte.
+    FileValidationError
+        If ``source_fd`` does not refer to a regular file.
+    FileExistsError
+        If ``destination`` already exists.
+    OSError
+        With an errno in :data:`CLONE_UNSUPPORTED_ERRNOS` (such as
+        ``EXDEV`` or ``ENOTSUP``) when copy-on-write cloning is unavailable,
+        or another OS error (such as ``ENOSPC`` or ``EIO``) on failure.
+    """
+    destination = Path(destination)
+    destination_bytes = os.fsencode(destination)
+    name_bytes = os.fsencode(destination.name)
+    if not name_bytes or b'\0' in destination_bytes:
+        raise ValueError('embedded null byte or empty filename in destination path')
+    if not stat.S_ISREG(os.fstat(source_fd).st_mode):
+        raise FileValidationError(destination, 'expected a regular file descriptor')
+    if sys.platform == 'darwin':
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        if not hasattr(libc, 'fclonefileat'):
+            raise OSError(errno.ENOTSUP, 'copy-on-write cloning is unavailable', str(destination))
+        clone = libc.fclonefileat
+        clone.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint32]
+        clone.restype = ctypes.c_int
+        dir_fd = os.open(destination.parent, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+        try:
+            result = clone(source_fd, dir_fd, name_bytes, _DARWIN_CLONE_NOOWNERCOPY)
+        finally:
+            os.close(dir_fd)
+        if result != 0:
+            code = ctypes.get_errno()
+            raise OSError(code, os.strerror(code), str(destination))
+        try:
+            cloned_fd = open_regular(destination, os.O_RDONLY)
+            try:
+                os.fchmod(cloned_fd, mode)
+                os.fsync(cloned_fd)
+            finally:
+                os.close(cloned_fd)
+        except BaseException:
+            destination.unlink(missing_ok=True)
+            raise
+        return
+    if sys.platform.startswith('linux'):
+        import fcntl
+        dst_fd = os.open(
+            destination,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0),
+            mode,
+        )
+        try:
+            fcntl.ioctl(dst_fd, _LINUX_FICLONE, source_fd)
+            os.fchmod(dst_fd, mode)
+            os.fsync(dst_fd)
+        except BaseException:
+            os.close(dst_fd)
+            destination.unlink(missing_ok=True)
+            raise
+        os.close(dst_fd)
+        return
+    raise OSError(errno.ENOTSUP, 'copy-on-write cloning is unavailable', str(destination))
+
 
 def rename_noreplace(source, destination):
     """Atomically rename a file without replacing any destination entry.

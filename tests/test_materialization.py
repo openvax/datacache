@@ -1,6 +1,7 @@
 """Caller-built bundles, private retained inputs, and raw gzip dependencies."""
 
 from concurrent.futures import ThreadPoolExecutor
+import errno
 import gzip
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -843,3 +844,93 @@ def test_cleanup_failure_never_masks_the_outcome(tmp_path, sources, outputs, mon
     else:
         assert Path(install(store, sources, outputs)['dna.fa']).read_bytes() == DATA
     assert 'Could not remove the working directory' in caplog.text
+
+
+def test_local_path_staging_uses_cow_clone_and_isolates_readonly_source(tmp_path, sources, outputs, monkeypatch):
+    import stat as stat_module
+
+    source = Path(sources['dna.fa.gz']['path'])
+    os.chmod(source, 0o444)
+    clone_calls = []
+    real_clone = module.clone_file
+
+    def recording_clone(source_fd, destination, *, mode=0o600):
+        clone_calls.append((source_fd, Path(destination), mode))
+        return real_clone(source_fd, destination, mode=mode)
+
+    monkeypatch.setattr(module, 'clone_file', recording_clone)
+    store = tmp_path / 'dna'
+    try:
+        paths = install(store, sources, outputs, retain_sources=True)
+        assert len(clone_calls) == 1
+        assert clone_calls[0][2] == 0o600
+        staged = input_dir(store) / 'dna.fa.gz'
+        assert staged.stat().st_ino != source.stat().st_ino
+        assert staged.stat().st_nlink == 1
+        assert stat_module.S_IMODE(staged.stat().st_mode) == 0o600
+        assert Path(paths['dna.fa']).read_bytes() == DATA
+
+        # Editing the caller's source in place must not mutate the retained CoW copy.
+        os.chmod(source, 0o644)
+        source.write_bytes(gzip.compress(b'>chr1\nGGGGGGGG\n', mtime=0))
+        assert staged.read_bytes() == COMPRESSED
+        assert inspected(store, sources, outputs).verified
+    finally:
+        if source.exists():
+            os.chmod(source, 0o644)
+
+
+@pytest.mark.parametrize('code', [
+    errno.EXDEV,
+    errno.ENOTSUP,
+    errno.EOPNOTSUPP,
+    errno.EINVAL,
+    errno.EPERM,
+])
+def test_local_path_staging_falls_back_to_byte_copy_when_clone_unsupported(
+        tmp_path, sources, outputs, monkeypatch, code):
+    assert code in module.CLONE_UNSUPPORTED_ERRNOS
+
+    def unsupported_clone(source_fd, destination, *, mode=0o600):
+        raise OSError(code, os.strerror(code), str(destination))
+
+    monkeypatch.setattr(module, 'clone_file', unsupported_clone)
+    events = []
+    store = tmp_path / ('dna-%d' % code)
+    paths = install(
+        store,
+        sources,
+        outputs,
+        download_options={
+            'chunk_size': 4,
+            'progress_callback': lambda *event: events.append(event),
+            'show_progress': False,
+        },
+    )
+    assert Path(paths['dna.fa']).read_bytes() == DATA
+    assert events == [(count, len(COMPRESSED)) for count in range(4, len(COMPRESSED) + 1, 4)]
+    assert inspected(store, sources, outputs).verified
+    assert not list(store.glob('.inputs-*'))
+
+
+def test_local_path_staging_propagates_enospc_and_io_errors_from_clone(tmp_path, sources, outputs, monkeypatch):
+    from datacache import InsufficientSpaceError
+
+    def enospc_clone(source_fd, destination, *, mode=0o600):
+        raise OSError(errno.ENOSPC, 'No space left on device', str(destination))
+
+    monkeypatch.setattr(module, 'clone_file', enospc_clone)
+    store = tmp_path / 'dna-enospc'
+    with pytest.raises(InsufficientSpaceError):
+        install(store, sources, outputs)
+    assert not list(input_dir(store).glob('.copy-*'))
+
+    def io_error_clone(source_fd, destination, *, mode=0o600):
+        raise OSError(errno.EIO, 'Input/output error', str(destination))
+
+    monkeypatch.setattr(module, 'clone_file', io_error_clone)
+    store_io = tmp_path / 'dna-eio'
+    with pytest.raises(OSError) as error:
+        install(store_io, sources, outputs)
+    assert error.value.errno == errno.EIO
+    assert not list(input_dir(store_io).glob('.copy-*'))
