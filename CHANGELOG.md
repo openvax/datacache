@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.0
+
+- Use OS copy-on-write reflink cloning (macOS APFS `fclonefileat` and Linux `FICLONE` via `datacache.filesystem.clone_file`) when staging local `path` and `file://` inputs in `materialize()`, verifying SHA-256 and byte size on the cloned private file and falling back transparently to streaming byte-copy across filesystems or unsupported volumes (#187).
+
 ## 2.0.0
 
 ### Breaking changes

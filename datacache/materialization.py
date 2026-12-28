@@ -17,7 +17,14 @@ from .bundle_store import (
     validate_no_sidecar_collisions, validate_relative_name,
 )
 from .download import validate_download_options
-from .filesystem import open_regular, path_present, read_json, write_json
+from .filesystem import (
+    CLONE_UNSUPPORTED_ERRNOS,
+    clone_file,
+    open_regular,
+    path_present,
+    read_json,
+    write_json,
+)
 from .integrity import FileValidationError, validate_expectations, sha256_stream
 from . import provenance
 from .space import translate_enospc
@@ -274,6 +281,80 @@ def _cleanup_inputs(store, definition, retain_sources):
         discard_private_directory(_input_directory(store, definition))
 
 
+def stage_local_file(source, directory, target, spec, options):
+    """Stage a local regular file into ``target`` via CoW clone when supported, else byte-copy.
+
+    When the underlying filesystem supports copy-on-write cloning (APFS
+    ``fclonefileat`` on macOS or ``FICLONE`` on Linux), clones ``source`` into
+    a private temporary file without duplicating data blocks, then verifies its
+    SHA-256 and byte size on the cloned private file so caller edits to
+    ``source`` cannot affect the staged bytes or receipt. Falls back
+    transparently to streaming byte-copy across filesystems or when cloning is
+    unsupported.
+
+    Parameters
+    ----------
+    source : str or os.PathLike
+        Path to the caller-owned local regular file.
+    directory : Path
+        Private staging directory holding temporary staging files.
+    target : Path
+        Destination path inside ``directory`` to replace atomically.
+    spec : dict
+        Expected ``sha256`` and ``size`` dictionary from the definition.
+    options : dict
+        Validated transfer options (``show_progress``, ``chunk_size``,
+        ``progress_callback``).
+
+    Returns
+    -------
+    dict
+        Observed ``{"sha256": str, "size": int}`` record of the staged bytes.
+    """
+    temporary = directory / ('.copy-' + uuid4().hex)
+    read_flags = os.O_RDONLY | getattr(os, 'O_BINARY', 0)
+    try:
+        with os.fdopen(open_regular(source, read_flags), 'rb') as handle:
+            cloned = False
+            try:
+                clone_file(handle.fileno(), temporary, mode=0o600)
+                cloned = True
+            except OSError as error:
+                if error.errno not in CLONE_UNSUPPORTED_ERRNOS:
+                    raise
+            if cloned:
+                # Hash the cloned private inode, not source, so concurrent caller
+                # mutations to source can never diverge from the recorded receipt.
+                with os.fdopen(open_regular(temporary, read_flags), 'rb') as cloned_handle:
+                    digest, size = sha256_stream(
+                        cloned_handle,
+                        total=os.fstat(cloned_handle.fileno()).st_size,
+                        show_progress=options['show_progress'],
+                        label='Verifying',
+                        chunk_size=options.get('chunk_size', CHUNK_SIZE),
+                        progress_callback=options.get('progress_callback'),
+                    )
+            else:
+                with open(temporary, 'xb', opener=lambda p, f: os.open(p, f, 0o600)) as output:
+                    digest, size = sha256_stream(
+                        handle,
+                        total=os.fstat(handle.fileno()).st_size,
+                        show_progress=options['show_progress'],
+                        label='Copying',
+                        chunk_size=options.get('chunk_size', CHUNK_SIZE),
+                        writer=output,
+                        progress_callback=options.get('progress_callback'),
+                    )
+                    output.flush()
+                    os.fsync(output.fileno())
+        observed = dict(sha256=digest, size=size)
+        check_expected(temporary, observed, spec)
+        os.replace(temporary, target)
+        return observed
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def _acquire_inputs(directory, definition, acquisition, options, *, force=False):
     from .download import fetch_file
     private_directory(directory)
@@ -348,25 +429,7 @@ def _acquire_inputs(directory, definition, acquisition, options, *, force=False)
             fetch_file(source, destination=target, raw=True, record_provenance=True,
                        expected_sha256=spec['sha256'], expected_size=spec['size'], **options)
         elif not path_present(target):
-            temporary = directory / ('.copy-' + uuid4().hex)
-            try:
-                with os.fdopen(open_regular(source), 'rb') as handle, temporary.open('xb') as output:
-                    digest, size = sha256_stream(
-                        handle,
-                        total=os.fstat(handle.fileno()).st_size,
-                        show_progress=options['show_progress'],
-                        label='Copying',
-                        chunk_size=options.get('chunk_size', CHUNK_SIZE),
-                        writer=output,
-                        progress_callback=options.get('progress_callback'),
-                    )
-                    output.flush()
-                    os.fsync(output.fileno())
-                copied = dict(sha256=digest, size=size)
-                check_expected(temporary, copied, spec)
-                os.replace(temporary, target)
-            finally:
-                temporary.unlink(missing_ok=True)
+            copied = stage_local_file(source, directory, target, spec, options)
         if copied is not None:
             observed, info = copied, os.stat(target)
         else:

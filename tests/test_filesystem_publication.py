@@ -221,3 +221,129 @@ def test_local_build_publishes_portable_bundle_without_volume_links_or_exclusive
     content = output.read_bytes()
     output.write_bytes(content[:-1] + bytes([content[-1] ^ 1]))
     assert inspect_materialization(store, sources, outputs=outputs, transform=transform).status == 'invalid'
+
+
+def test_clone_file_rejects_nul_and_nonregular_descriptor(tmp_path):
+    source = tmp_path / 'source.bin'
+    source.write_bytes(b'payload')
+    with source.open('rb') as handle:
+        with pytest.raises(ValueError, match='null'):
+            filesystem.clone_file(handle.fileno(), str(tmp_path / 'dest') + '\0ignored')
+        if os.name == 'nt':
+            with pytest.raises(OSError) as error:
+                filesystem.clone_file(handle.fileno(), tmp_path / 'dest')
+            assert error.value.errno == errno.ENOTSUP
+            assert not (tmp_path / 'dest').exists()
+    if os.name == 'posix':
+        from datacache import FileValidationError
+        dir_fd = os.open(tmp_path, os.O_RDONLY)
+        try:
+            with pytest.raises(FileValidationError, match='regular'):
+                filesystem.clone_file(dir_fd, tmp_path / 'dir-clone')
+        finally:
+            os.close(dir_fd)
+        assert not (tmp_path / 'dir-clone').exists()
+
+
+@pytest.mark.skipif(os.name != 'posix', reason='POSIX copy-on-write cloning')
+def test_clone_file_creates_isolated_single_link_copy_and_normalizes_mode(tmp_path):
+    import stat as stat_module
+
+    source = tmp_path / 'readonly-source.bin'
+    payload = b'ACGT' * 4096
+    source.write_bytes(payload)
+    os.chmod(source, 0o444)
+    dest = tmp_path / 'cloned.bin'
+    try:
+        with source.open('rb') as handle:
+            try:
+                filesystem.clone_file(handle.fileno(), dest, mode=0o600)
+            except OSError as error:
+                if error.errno in filesystem.CLONE_UNSUPPORTED_ERRNOS:
+                    pytest.skip('filesystem does not support copy-on-write cloning: %s' % error)
+                raise
+            # Never clobber an existing destination.
+            with pytest.raises(FileExistsError):
+                filesystem.clone_file(handle.fileno(), dest, mode=0o600)
+
+        src_stat = source.stat()
+        dst_stat = dest.stat()
+        assert dst_stat.st_ino != src_stat.st_ino
+        assert dst_stat.st_nlink == 1
+        assert stat_module.S_IMODE(dst_stat.st_mode) == 0o600
+        assert dest.read_bytes() == payload
+
+        # Modifying the source in-place must leave the cloned file intact.
+        os.chmod(source, 0o644)
+        source.write_bytes(b'mutated')
+        assert dest.read_bytes() == payload
+    finally:
+        if source.exists():
+            os.chmod(source, 0o644)
+
+
+@pytest.mark.skipif(os.name != 'posix', reason='POSIX libc and ioctl paths')
+def test_clone_file_darwin_missing_symbol_and_unsupported_platform(tmp_path, monkeypatch):
+    import ctypes
+    import sys
+    from types import SimpleNamespace
+
+    source = tmp_path / 'source.bin'
+    source.write_bytes(b'data')
+    dest = tmp_path / 'dest.bin'
+    with source.open('rb') as handle:
+        monkeypatch.setattr(sys, 'platform', 'darwin')
+        monkeypatch.setattr(ctypes, 'CDLL', lambda *args, **kwargs: SimpleNamespace())
+        with pytest.raises(OSError) as darwin_error:
+            filesystem.clone_file(handle.fileno(), dest)
+        assert darwin_error.value.errno == errno.ENOTSUP
+        assert not dest.exists()
+
+        monkeypatch.setattr(sys, 'platform', 'win32')
+        with pytest.raises(OSError) as other_error:
+            filesystem.clone_file(handle.fileno(), dest)
+        assert other_error.value.errno == errno.ENOTSUP
+        assert not dest.exists()
+
+
+@pytest.mark.skipif(os.name != 'posix', reason='POSIX fcntl.ioctl FICLONE path')
+def test_clone_file_linux_ficlone_ioctl_and_cleanup(tmp_path, monkeypatch):
+    import fcntl
+    import stat as stat_module
+    import sys
+
+    source = tmp_path / 'source.bin'
+    source.write_bytes(b'linux-payload')
+    monkeypatch.setattr(sys, 'platform', 'linux')
+
+    calls = []
+
+    def fake_ioctl(dst_fd, request, arg):
+        calls.append((dst_fd, request, arg))
+        os.write(dst_fd, b'linux-payload')
+        return 0
+
+    monkeypatch.setattr(fcntl, 'ioctl', fake_ioctl)
+    dest = tmp_path / 'cloned.bin'
+    with source.open('rb') as handle:
+        filesystem.clone_file(handle.fileno(), dest, mode=0o600)
+        assert calls == [(calls[0][0], 0x40049409, handle.fileno())]
+        assert dest.read_bytes() == b'linux-payload'
+        assert stat_module.S_IMODE(dest.stat().st_mode) == 0o600
+
+        # Existing destination raises FileExistsError without modifying or deleting it.
+        with pytest.raises(FileExistsError):
+            filesystem.clone_file(handle.fileno(), dest, mode=0o600)
+        assert dest.read_bytes() == b'linux-payload'
+
+        # Unsupported and disk-full ioctl failures clean up the newly created file.
+        for code in (errno.EXDEV, errno.EOPNOTSUPP, errno.ENOSPC):
+            def failing_ioctl(dst_fd, request, arg, code=code):
+                raise OSError(code, os.strerror(code))
+
+            monkeypatch.setattr(fcntl, 'ioctl', failing_ioctl)
+            failed_dest = tmp_path / ('failed-%d.bin' % code)
+            with pytest.raises(OSError) as error:
+                filesystem.clone_file(handle.fileno(), failed_dest, mode=0o600)
+            assert error.value.errno == code
+            assert not failed_dest.exists()
