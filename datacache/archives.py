@@ -25,10 +25,9 @@ from uuid import uuid4
 
 from .filesystem import open_regular, read_json, write_json
 from .bundle_store import (
-    CHUNK_SIZE, INVALID_STORE_ERRORS, MANIFEST, BundleStore, check_tree, discard_private_directory,
-    hash_file, list_tree, local_file_identity, private_directory, source_fingerprint,
-    validate_distinct_paths,
-    validate_file_record, validate_relative_name,
+    CHUNK_SIZE, INVALID_STORE_ERRORS, MANIFEST, BundleStore, absolute_source_url, check_tree,
+    discard_private_directory, hash_file, list_tree, local_file_identity, private_directory,
+    source_fingerprint, validate_distinct_paths, validate_file_record, validate_relative_name,
 )
 from .download import normal_creation_mode, run_validator, validate_download_options, validate_limit, validate_size_within_limit
 from .integrity import FileValidationError, sha256_stream, validate_expectations
@@ -112,6 +111,8 @@ def _normalize_sources(sources):
         url, path = source.get("url"), source.get("path")
         if url is not None and (not isinstance(url, str) or not url):
             raise ValueError("archive source url must be a nonempty string")
+        if url is not None:
+            url = absolute_source_url(url)
         if path is not None:
             try:
                 path = Path(path)

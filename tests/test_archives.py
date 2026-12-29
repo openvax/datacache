@@ -61,6 +61,25 @@ def archive_file(tmp_path):
     return path, data, sha256(data).hexdigest()
 
 
+def test_relative_file_url_tracks_working_directory(tmp_path, monkeypatch):
+    store = tmp_path / "store"
+    source = "file:input.tar"
+    monkeypatch.chdir(tmp_path)
+    make_tar("input.tar", [("data", b"first")])
+    first = install_archive(store, source, verified=False)
+    assert install_archive(store, source, verified=False) == first
+    other = tmp_path / "other"
+    other.mkdir()
+    monkeypatch.chdir(other)
+    make_tar("input.tar", [("data", b"second")])
+    assert inspect_archive(store, source).status == "invalid"
+    with pytest.raises(FileValidationError):
+        install_archive(store, source, verified=False)
+    second = install_archive(store, source, verified=False, force=True)
+    assert (Path(first) / "data").read_bytes() == b"first"
+    assert (Path(second) / "data").read_bytes() == b"second"
+
+
 def test_install_inspect_and_read_only_reuse(tmp_path, archive_file, monkeypatch):
     source, data, digest = archive_file
     destination = tmp_path / "download"

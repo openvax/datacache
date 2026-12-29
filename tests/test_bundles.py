@@ -31,6 +31,25 @@ def assets(tmp_path):
     return result
 
 
+def test_relative_file_url_tracks_working_directory(tmp_path, monkeypatch):
+    store = tmp_path / 'store'
+    assets = {'data': 'file:input.txt'}
+    monkeypatch.chdir(tmp_path)
+    Path('input.txt').write_text('first')
+    first = install_bundle(store, assets, verified=False)
+    assert install_bundle(store, assets, verified=False) == first
+    other = tmp_path / 'other'
+    other.mkdir()
+    monkeypatch.chdir(other)
+    Path('input.txt').write_text('second')
+    assert inspect_bundle(store, assets).status == 'invalid'
+    with pytest.raises(FileValidationError):
+        install_bundle(store, assets, verified=False)
+    second = install_bundle(store, assets, verified=False, force=True)
+    assert Path(first['data']).read_text() == 'first'
+    assert Path(second['data']).read_text() == 'second'
+
+
 def test_install_inspect_offline_and_generated_outputs_survive(tmp_path, assets, monkeypatch):
     destination = tmp_path / 'source' / '2026-09'
     outputs = tmp_path / 'generated'

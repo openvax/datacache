@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from .bundle_store import (
-    CHUNK_SIZE, INVALID_STORE_ERRORS, MANIFEST, BundleStore, check_expected, check_tree,
+    CHUNK_SIZE, INVALID_STORE_ERRORS, MANIFEST, BundleStore, absolute_source_url, check_expected, check_tree,
     discard_private_directory, hash_file, local_file_identity, normalize_source_identity,
     parent_directories, private_directory, require_directory, source_identity_matches,
     user_key, validate_distinct_paths, validate_file_record,
@@ -83,6 +83,7 @@ def _definition(sources, transform, outputs):
             origin = spec['url']
             if not isinstance(origin, str) or not origin:
                 raise ValueError('source URL must be a nonempty string')
+            origin = absolute_source_url(origin)
             parts = urlsplit(origin)
             if parts.scheme not in ('http', 'https', 'ftp', 'file'):
                 raise ValueError('source URL must use HTTP(S), FTP or file')

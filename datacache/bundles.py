@@ -11,7 +11,8 @@ import unicodedata
 from uuid import uuid4
 
 from .bundle_store import (
-    INVALID_STORE_ERRORS, MANIFEST, BundleStore, discard_private_directory, hash_file, local_file_identity,
+    INVALID_STORE_ERRORS, MANIFEST, BundleStore, absolute_source_url, discard_private_directory,
+    hash_file, local_file_identity,
     normalize_source_identity, private_directory, prune_bundles, require_directory, source_fingerprint,
     source_identity_matches, user_key, validate_distinct_paths, validate_no_sidecar_collisions,
     validate_path_component, validate_relative_name,
@@ -55,7 +56,7 @@ def _assets(assets, verified=True):
         decompress = spec.get('decompress', False)
         if not isinstance(decompress, bool):
             raise ValueError('decompress must be a boolean')
-        result[name] = dict(url=url, sha256=digest.lower() if digest else None,
+        result[name] = dict(url=absolute_source_url(url), sha256=digest.lower() if digest else None,
                             size=size, decompress=decompress)
         if 'source_identity' in spec:
             result[name]['source_identity'] = normalize_source_identity(spec['source_identity'])
