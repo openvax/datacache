@@ -52,6 +52,11 @@ copied into private working storage; their original bytes and permissions are
 never modified, and caller-owned inputs are never deleted. Links, hard-linked
 files, FIFOs and other nonregular local inputs are rejected without blocking.
 
+Relative file URLs such as `file:input.txt` use the same absolute file identity
+as the corresponding local path. Changing directories can therefore change the
+requested input. If a previous receipt used a relative URL, inspect the source
+and pass `force=True` to rebuild from the intended file.
+
 Source expectations describe the **raw input bytes**, including compression.
 Outputs are a nonempty mapping from relative names to optional `sha256` and
 `size`, describing **builder-produced bytes**. Empty `{}` expectations are

@@ -528,6 +528,33 @@ def test_source_file_url_is_private_copy_and_not_deleted(tmp_path, sources, outp
     assert source.read_bytes() == COMPRESSED
 
 
+def test_relative_file_url_tracks_working_directory(tmp_path, monkeypatch):
+    store = tmp_path / 'store'
+    sources = {'src': {'url': 'file:input%20data.txt'}}
+    outputs = {'out': {}}
+
+    def copy_input(inputs, targets):
+        Path(targets['out']).write_bytes(Path(inputs['src']).read_bytes())
+
+    monkeypatch.chdir(tmp_path)
+    source = Path('input data.txt')
+    source.write_text('first')
+    first = install(store, sources, outputs, builder=copy_input)
+    assert install(store, sources, outputs, builder=forbidden) == first
+    other = tmp_path / 'other'
+    other.mkdir()
+    monkeypatch.chdir(other)
+    source.write_text('second')
+    assert inspected(store, sources, outputs).status == 'invalid'
+    with pytest.raises(FileValidationError, match='force=True'):
+        install(store, sources, outputs, builder=forbidden)
+    second = install(store, sources, outputs, builder=copy_input, force=True)
+    assert Path(first['out']).read_text() == 'first'
+    assert Path(second['out']).read_text() == 'second'
+    assert inspected(store, sources, outputs).sources['src']['origin'] == source.absolute().as_uri()
+    assert install(store, {'src': {'path': source}}, outputs, builder=forbidden) == second
+
+
 def test_private_input_corruption_requires_explicit_repair(tmp_path, sources, outputs):
     store = tmp_path / 'dna'
     def interrupted(inputs, targets):
@@ -665,6 +692,7 @@ def test_inspection_permission_error_is_inaccessible(tmp_path, sources, outputs,
     {}, {'a': {}}, {'a': {'url': 'https://example.test', 'path': 'local'}},
     {'a': {'url': ''}}, {'a': {'url': 'unsupported://example.test'}},
     {'a': {'url': 'file://remote/file'}}, {'a': {'url': 'file:///file?query'}},
+    {'a': {'url': 'file:local?query'}}, {'a': {'url': 'file:local#fragment'}},
     {'a': {'url': 'https://example.test', 'decompress': True}},
     {'a': {'path': 'local'}, '.a.datacache.json': {'path': 'local'}},
     {'a': {'path': 'local'}, '.a.datacache.json/extra': {'path': 'local'}},

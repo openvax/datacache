@@ -34,6 +34,7 @@ import shutil
 import stat
 from typing import Optional
 import unicodedata
+from urllib.parse import urlsplit
 
 from .filesystem import file_lock, open_regular, path_present, read_json, unique_json_keys, write_json
 from .inspection import FileInspection
@@ -547,6 +548,18 @@ def local_file_identity(path):
     the working directory of whichever process records it.
     """
     return Path(path).absolute().as_uri()
+
+
+def absolute_source_url(url):
+    """Anchor relative file URLs before acquisition and cache lookup."""
+    parts = urlsplit(url)
+    if parts.scheme != 'file' or parts.netloc or parts.path.startswith('/'):
+        return url
+    if parts.query or parts.fragment:
+        raise ValueError('relative file URLs cannot have queries or fragments')
+    # Keep urllib.request and its networking imports off the common path.
+    from urllib.request import url2pathname
+    return local_file_identity(url2pathname(parts.path))
 
 
 def require_directory(path):
