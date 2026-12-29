@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.2
+
+- Honor explicit validators and expiration on fixed-path registry hits. Refresh receipts when a download replaces the file (#192, #194).
+- Report only regular files as cached and omit other versions' receipts from default-file status (#193, #195).
+
 ## 2.1.1
 
 - Resolve relative `file:` URLs against the working directory before checking or installing materializations, bundles, and archives. Identically named files in different directories now have distinct cache identities (#189, #190).
