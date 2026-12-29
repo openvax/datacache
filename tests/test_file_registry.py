@@ -144,6 +144,61 @@ def test_explicit_integrity_expectations_are_not_ignored_on_reuse(registry, meth
     assert path.read_bytes() == b'original'
 
 
+def test_cache_hit_runs_explicit_validator(registry):
+    reg, _ = registry
+    path = reg.download('thing')
+    checked = []
+
+    def reject(candidate):
+        checked.append(Path(candidate))
+        return False
+
+    with pytest.raises(RuntimeError, match='failed to download'):
+        reg.ensure('thing', validator=reject)
+    assert checked == [path]
+    assert path.read_bytes() == b'original'
+
+
+def test_default_status_omits_receipt_for_another_version(registry):
+    reg, source = registry
+    default = reg.download('thing')
+    source.write_bytes(b'older')
+    reg.download('thing', 'v1')
+    row = reg.status()[0]
+    assert row['cached'] and row['path'] == str(default)
+    assert all(row[key] is None for key in ('cached_version', 'bytes', 'url', 'sha256', 'downloaded_at'))
+
+
+@pytest.mark.parametrize('options', [{}, {'expected_size': 5}])
+def test_expired_hit_refreshes_file_and_receipt(registry, options):
+    reg, source = registry
+    path = reg.download('thing')
+    source.write_bytes(b'newer')
+    assert reg.ensure('thing', expire_after=0, **options) == path
+    assert path.read_bytes() == b'newer'
+    row = reg.status()[0]
+    assert row['bytes'] == 5
+    assert row['sha256'] == hashlib.sha256(b'newer').hexdigest()
+
+
+def test_fresh_hit_keeps_receipt_untouched(registry, monkeypatch):
+    reg, _ = registry
+    path = reg.download('thing')
+    monkeypatch.setattr(file_registry, 'write_json', lambda *args: pytest.fail('receipt rewrite'))
+    assert reg.ensure('thing', expire_after=3600) == path
+
+
+def test_directory_in_file_slot_is_not_cached(registry):
+    reg, _ = registry
+    path = reg.local_path('thing')
+    path.mkdir(parents=True)
+    assert not reg.is_cached('thing')
+    assert not reg.status()[0]['cached']
+    with pytest.raises(RuntimeError, match='failed to download'):
+        reg.ensure('thing')
+    assert path.is_dir()
+
+
 def test_failed_manifest_publication_preserves_prior_receipt(registry, tmp_path, monkeypatch):
     reg, source = registry
     reg.download('thing')

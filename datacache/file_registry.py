@@ -7,6 +7,7 @@ The caller owns trusted dataset definitions; writers serialize per root. Use bun
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -87,7 +88,7 @@ class VersionedFileRegistry:
         Checks presence only, not integrity: nothing is hashed, downloaded or
         written. Raises error_cls for an unknown dataset or version.
         """
-        return self.local_path(name, version).exists()
+        return self.local_path(name, version).is_file()
 
     # -- fetch --
 
@@ -105,34 +106,33 @@ class VersionedFileRegistry:
         dest = root / name / version / spec["filename"]
         url = spec["urls"][version]
 
-        def reuse():
-            if force or not dest.exists():
-                return False
-            if any(download_options.get(key) is not None
-                   for key in ('expected_sha256', 'expected_size')):
-                acquire()
-            return True
-
-        def acquire():
+        # Ordinary legacy hits need neither a lock file nor a new receipt.
+        check_hit = any(download_options.get(key) is not None for key in (
+            'expected_sha256', 'expected_size', 'validator', 'expire_after',
+        ))
+        if not force and not check_hit and dest.is_file():
+            return dest
+        root.mkdir(parents=True, exist_ok=True)
+        with file_lock(root / '.datacache-file-registry.lock'):
+            previous = dest.stat() if dest.is_file() else None
+            if previous is not None and not force and not check_hit:
+                return dest
             try:
                 fetch_file(url, destination=dest, force=force, **download_options)
             except Exception as error:
                 raise self._error_cls(f"failed to download {name} ({url}): {error}") from error
-
-        if reuse():
-            return dest
-        root.mkdir(parents=True, exist_ok=True)
-        with file_lock(root / '.datacache-file-registry.lock'):
-            if reuse():
+            # fetch_file publishes by atomic replacement. A validated hit or
+            # stale fallback keeps the same file and its original receipt.
+            current = dest.stat()
+            if previous is not None and os.path.samestat(previous, current):
                 return dest
-            acquire()
             with dest.open("rb") as handle:
                 digest, _ = sha256_stream(handle)
             manifest_path = root / 'manifest.json'
             manifest = self._read_manifest_at(manifest_path)
             manifest[name] = {
                 "version": version, "url": url, "path": str(dest),
-                "bytes": dest.stat().st_size, "sha256": digest,
+                "bytes": current.st_size, "sha256": digest,
                 "downloaded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             }
             write_json(manifest_path, manifest)
@@ -143,26 +143,29 @@ class VersionedFileRegistry:
         return self.download(name, version, **download_options)
 
     def status(self) -> list[dict]:
-        """Return one status row per dataset (for a ``... list`` CLI command)."""
+        """Report each default file, omitting receipts for other versions."""
         root = Path(self._cache_dir())
         manifest = self._read_manifest_at(root / "manifest.json")
         rows = []
         for name, spec in sorted(self._datasets.items()):
             default_v = spec["default_version"]
             path = root / name / default_v / spec["filename"]
+            cached = path.is_file()
             record = manifest.get(name, {})
+            if not cached or not isinstance(record, dict) or record.get("version") != default_v:
+                record = {}
             rows.append(
                 {
                     "name": name,
                     "description": spec.get("description", ""),
                     "default_version": default_v,
                     "available_versions": sorted(spec["urls"]),
-                    "cached": path.exists(),
-                    "cached_version": record.get("version") if record else None,
-                    "url": record.get("url") if path.exists() else None,
-                    "bytes": record.get("bytes") if path.exists() else None,
-                    "sha256": record.get("sha256") if path.exists() else None,
-                    "downloaded_at": record.get("downloaded_at") if path.exists() else None,
+                    "cached": cached,
+                    "cached_version": record.get("version"),
+                    "url": record.get("url"),
+                    "bytes": record.get("bytes"),
+                    "sha256": record.get("sha256"),
+                    "downloaded_at": record.get("downloaded_at"),
                     "path": str(path),
                 }
             )
