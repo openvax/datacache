@@ -1159,6 +1159,10 @@ version. Sources are a nonempty mapping from relative names to either <code>url<
 copied into private working storage; their original bytes and permissions are
 never modified, and caller-owned inputs are never deleted. Links, hard-linked
 files, FIFOs and other nonregular local inputs are rejected without blocking.</p>
+<p>Relative file URLs such as <code>file:input.txt</code> use the same absolute file identity
+as the corresponding local path. Changing directories can therefore change the
+requested input. If a previous receipt used a relative URL, inspect the source
+and pass <code>force=True</code> to rebuild from the intended file.</p>
 <p>Source expectations describe the <strong>raw input bytes</strong>, including compression.
 Outputs are a nonempty mapping from relative names to optional <code>sha256</code> and
 <code>size</code>, describing <strong>builder-produced bytes</strong>. Empty <code>{}</code> expectations are
