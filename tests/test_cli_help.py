@@ -2,6 +2,8 @@
 
 import io
 import json
+import os
+from pathlib import Path
 import subprocess
 import sys
 
@@ -114,6 +116,45 @@ def test_cli_help_import_stays_stdlib_only():
         "assert not heavy, heavy"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_command_index_works_without_a_cache(tmp_path, capsys, monkeypatch):
+    root = tmp_path / "absent"
+    monkeypatch.setenv("OPENVAX_DATA_CACHE", str(root))
+    monkeypatch.setenv("OPENVAX_OFFLINE", "1")
+    cli.run([])
+    index = capsys.readouterr()
+    assert not index.err
+    assert all(name in index.out for name in ("dirs", "path", "scan", "prune"))
+
+    command = Path(sys.executable).with_name("datacache.exe" if os.name == "nt" else "datacache")
+    result = subprocess.run([command], capture_output=True, text=True, check=True)
+    assert result.stdout == index.out
+    assert not result.stderr
+    assert not root.exists()
+
+
+def test_unknown_option_identifies_the_flag(capsys):
+    with pytest.raises(SystemExit) as error:
+        cli.run(["--bogus-option"])
+    assert error.value.code == 2
+    output = capsys.readouterr()
+    assert not output.out
+    assert "--bogus-option" in output.err
+
+
+def test_completion_precedes_command_index(tmp_path):
+    line = "datacache pr"
+    output = tmp_path / "completions"
+    result = subprocess.run(
+        [sys.executable, "-c", "from datacache.cli import run; run()"],
+        env=dict(os.environ, _ARGCOMPLETE="1", COMP_LINE=line, COMP_POINT=str(len(line)),
+                 _ARGCOMPLETE_STDOUT_FILENAME=str(output)),
+        capture_output=True,
+        check=True,
+    )
+    assert not result.stdout and not result.stderr
+    assert output.read_text().strip() == "prune"
 
 
 def test_datacache_cli_accepts_cache_root_and_uses_help_parser(tmp_path, capsys):

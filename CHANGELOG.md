@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.3
+
+- Show the command index when you run `datacache` without arguments. Errors for unknown options now name the offending flag (#197).
+
 ## 2.1.2
 
 - Honor explicit validators and expiration on fixed-path registry hits. Refresh receipts when a download replaces the file (#192, #194).

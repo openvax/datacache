@@ -288,7 +288,7 @@ def build_parser():
         ),
     )
     parser.add_argument("--version", action="version", version="datacache %s" % __version__)
-    subparsers = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    subparsers = parser.add_subparsers(dest="command", metavar="COMMAND")
 
     p_dirs = subparsers.add_parser(
         "dirs",
@@ -343,6 +343,9 @@ def run(argv=None):
     parser = build_parser()
     enable_argcomplete(parser)
     args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return
 
     from .common import format_bytes, resolve_cache_dir
     from .offline import offline_source
